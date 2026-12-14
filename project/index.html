@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ambient Nature — 把生態與天氣轉成環境音樂的 LED 燈板裝置</title>
+<meta name="description" content="Ambient Nature：用投放、傾斜、搖晃和旋鈕演奏的 LED 點陣燈板，八個自然世界，每個現象相遇都會發出聲音。">
+<meta property="og:title" content="Ambient Nature">
+<meta property="og:description" content="把生態與天氣的現象，轉成聽得到的環境音樂。">
+<meta property="og:image" content="media/shots/overview.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0E1420;--card:#172133;--ink:#EEF1F4;--soft:#A9B7C6;--acc:#6FD3FF;--amber:#FFC857}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Noto Sans TC',system-ui,sans-serif;line-height:1.7;-webkit-font-smoothing:antialiased}
+a{color:var(--acc)}
+.wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+nav{position:sticky;top:0;z-index:5;background:rgba(14,20,32,.85);backdrop-filter:blur(8px);border-bottom:1px solid #1f2b42}
+nav .wrap{display:flex;gap:24px;align-items:center;height:56px;overflow-x:auto;white-space:nowrap}
+nav b{font-family:'Space Mono',monospace;letter-spacing:2px;margin-right:auto}
+nav a{color:var(--soft);text-decoration:none;font-size:15px}
+nav a:hover{color:var(--acc)}
+.eyebrow{font-family:'Space Mono',monospace;font-size:13px;font-weight:700;letter-spacing:3px;color:var(--acc);margin:0 0 12px}
+h1{font-size:clamp(48px,9vw,104px);line-height:1.05;font-weight:900;margin:0 0 20px}
+h2{font-size:clamp(28px,4vw,40px);margin:0 0 24px;line-height:1.25}
+h3{font-size:20px;margin:0 0 6px}
+section{padding:80px 0}
+.hero{padding:72px 0 40px}
+.hero p.lead{font-size:clamp(18px,2.4vw,26px);color:var(--soft);max-width:30em;margin:0 0 32px}
+.btns{display:flex;gap:12px;flex-wrap:wrap}
+.btn{display:inline-block;padding:12px 24px;border-radius:999px;font-weight:700;text-decoration:none;border:2px solid var(--acc);color:var(--acc)}
+.btn.fill{background:var(--acc);color:var(--bg)}
+.btn:hover{filter:brightness(1.15)}
+.hero img{width:100%;border-radius:20px;margin-top:48px;display:block}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px}
+.card{background:var(--card);border-radius:16px;padding:28px}
+.cards.four{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.card .n{font-family:'Space Mono',monospace;color:var(--amber);font-weight:700;font-size:14px;letter-spacing:2px}
+.card p{margin:8px 0 0;color:var(--soft)}
+.worlds{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:20px}
+.world{background:var(--card);border-radius:14px;overflow:hidden}
+.world video{width:100%;aspect-ratio:2/1;display:block;background:#000;object-fit:cover}
+.world div{padding:14px 18px 18px}
+.world b{display:block;font-size:18px;color:var(--ink)}
+.world span{color:var(--soft)}
+.world span{color:var(--soft);font-size:15px}
+.note{color:var(--soft);font-size:15px;margin-top:16px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:12px 14px;border-bottom:1px solid #22304a;vertical-align:top}
+th{color:var(--acc);font-weight:700}
+td:first-child{font-weight:700;white-space:nowrap}
+.tablewrap{overflow-x:auto;background:var(--card);border-radius:16px;padding:8px 12px}
+.explode img{width:100%;border-radius:16px;display:block}
+ul.clean{padding-left:1.2em;color:var(--soft)}
+ul.clean b{color:var(--ink)}
+code{font-family:'Space Mono',monospace;background:#1d2a42;padding:2px 6px;border-radius:6px;font-size:.9em}
+footer{padding:48px 0 80px;color:var(--soft);font-size:14px;border-top:1px solid #1f2b42}
+.light{background:#F3F1EC;color:#1A2232}
+.light .card{background:#E6E2D8}
+.light .card p,.light .note{color:#4A5568}
+.light .eyebrow{color:#0B6E99}
+.light .card .n{color:#8A5A00}
+</style>
+</head>
+<body>
+<nav><div class="wrap"><b>AMBIENT NATURE</b><a href="#worlds">八個世界</a><a href="#how">怎麼運作</a><a href="#hardware">硬體</a><a href="#files">檔案</a><a href="prototype/">試玩原型</a><a href="../">手機控制頁</a></div></nav>
+
+<header class="hero"><div class="wrap">
+<p class="eyebrow">AMBIENT ECOSYSTEM INSTRUMENT</p>
+<h1>Ambient<br>Nature</h1>
+<p class="lead">把生態與天氣的現象，轉成聽得到的環境音樂。你擾動自然，自然替你作曲。</p>
+<div class="btns"><a class="btn fill" href="prototype/">▶ 在瀏覽器試玩原型</a><a class="btn" href="../">手機控制頁</a><a class="btn" href="#worlds">看八個世界</a></div>
+<img src="media/exploded.png" alt="Ambient Nature 爆炸圖：旋鈕、EC11、外殼、擴散板、LED 燈板、驅動板、固定塊、喇叭、背蓋">
+</div></header>
+
+<section><div class="wrap">
+<p class="eyebrow">CONCEPT</p>
+<h2>人只負責擾動，聲音由現象之間的關係決定</h2>
+<div class="cards">
+<div class="card"><span class="n">01</span><h3>轉譯什麼</h3><p>魚群覓食、雨打在傘上、水波交會、螢火蟲同步、風吹過森林、雪落地、流星劃過，轉成音高、音色、密度與調式。</p></div>
+<div class="card"><span class="n">02</span><h3>重組演奏的角色</h3><p>不是按一下發一個音。使用者丟飼料、吹一陣風，真正讓聲音出現的是誰碰到誰、有多少、什麼時候。</p></div>
+<div class="card"><span class="n">03</span><h3>自然本來就像 ambient</h3><p>重複卻不完全相同、有起伏、有循環。每個聲音都對應到看得見的現象，聽的人能「看見」音樂從哪裡來。</p></div>
+</div>
+</div></section>
+
+<section id="worlds" class="light"><div class="wrap">
+<p class="eyebrow">EIGHT WORLDS</p>
+<h2>一套系統，八個世界</h2>
+<div class="worlds" style="--x:0">
+<div class="world"><video controls preload="none" playsinline poster="media/shots/aquarium.png" src="media/videos/aquarium.mp4"></video><div><b>水族箱</b><span>魚吃到飼料</span></div></div>
+<div class="world"><video controls preload="none" playsinline poster="media/shots/rain.png" src="media/videos/rain.mp4"></video><div><b>下雨</b><span>雨打在傘上、水窪</span></div></div>
+<div class="world"><video controls preload="none" playsinline poster="media/shots/ripple.png" src="media/videos/ripple.mp4"></video><div><b>水波</b><span>兩圈水波交會</span></div></div>
+<div class="world"><video controls preload="none" playsinline poster="media/shots/koi.png" src="media/videos/koi.mp4"></video><div><b>鯉魚池</b><span>鯉魚互相碰撞</span></div></div>
+<div class="world"><video controls preload="none" playsinline poster="media/shots/firefly.png" src="media/videos/firefly.mp4"></video><div><b>螢火蟲森林</b><span>螢火蟲同步閃爍</span></div></div>
+<div class="world"><video controls preload="none" playsinline poster="media/shots/wind.png" src="media/videos/wind.mp4"></video><div><b>風之森林</b><span>風吹過樹冠與灌木</span></div></div>
+<div class="world"><video controls preload="none" playsinline poster="media/shots/snow.png" src="media/videos/snow.mp4"></video><div><b>雪地</b><span>雪落地、踩下腳印</span></div></div>
+<div class="world"><video controls preload="none" playsinline poster="media/shots/stars.png" src="media/videos/stars.mp4"></video><div><b>星空</b><span>星座沿線唱旋律、流星</span></div></div>
+</div>
+<p class="note">每支影片 20 秒、有聲音（網頁原型的模擬輸出）。請把音量調大。</p>
+</div></section>
+
+<section id="how"><div class="wrap">
+<p class="eyebrow">HOW IT WORKS</p>
+<h2>一段音樂，由三種變因合成</h2>
+<div class="cards">
+<div class="card"><span class="n">01 · 人</span><h3>人的控制</h3><p>投放鍵、切換鍵、旋鈕、IMU（傾斜、輕搖、用力搖）、手機控制頁。</p></div>
+<div class="card"><span class="n">02 · 畫面</span><h3>畫面分佈</h3><p>位置決定音高（7 個音區）；現象相遇的那一刻才發聲；種類決定音色，數量決定密度。</p></div>
+<div class="card"><span class="n">03 · 真實資料</span><h3>世界的狀態</h3><p>麥克風噪音、氣溫距平、用電量，決定當下的調式與氛圍。</p></div>
+</div>
+<p class="note" style="margin-top:24px">三者都要通過同一套音樂規則：音都鎖在當下的調式裡，並對齊 0.5 秒的慢脈搏，所以怎麼玩都不會彈錯。</p>
+
+<h3 style="margin-top:56px">八個世界的共同結構</h3>
+<div class="tablewrap"><table>
+<tr><th>主題</th><th>投放鍵</th><th>什麼時候發聲</th><th>會變多、變少的東西</th></tr>
+<tr><td>水族箱</td><td>丟飼料</td><td>魚吃到飼料</td><td>魚群繁殖、餓了離開</td></tr>
+<tr><td>下雨</td><td>召喚雲</td><td>雨打在傘上、水窪</td><td>撐傘的行人、水窪</td></tr>
+<tr><td>水波</td><td>丟石頭</td><td>兩圈水波交會</td><td>荷葉變多、開花</td></tr>
+<tr><td>鯉魚池</td><td>撒飼料</td><td>鯉魚互相碰撞</td><td>小魚出生、躲到石頭下</td></tr>
+<tr><td>螢火蟲森林</td><td>放一盞光</td><td>螢火蟲同步閃爍</td><td>螢火蟲飛出、熄燈休息</td></tr>
+<tr><td>風之森林</td><td>吹一陣風</td><td>風吹過樹冠、樹枝、灌木</td><td>樹葉掉落、慢慢長回</td></tr>
+<tr><td>雪地</td><td>走一步</td><td>雪花落地、踩下腳印</td><td>積雪厚度（越厚越悶）</td></tr>
+<tr><td>星空</td><td>連下一顆星</td><td>星座沿線唱旋律、流星</td><td>星座出現、慢慢消失</td></tr>
+</table></div>
+</div></section>
+
+<section id="hardware" class="light"><div class="wrap">
+<p class="eyebrow">HARDWARE</p>
+<h2>硬體與外殼</h2>
+<div class="cards four">
+<div class="card"><span class="n">DRIVER</span><h3>驅動板</h3><p>Waveshare ESP32-S3-RGB-Matrix，內建 ES8311 音訊編解碼、ES7210 麥克風與 IMU。</p></div>
+<div class="card"><span class="n">DISPLAY</span><h3>LED 燈板</h3><p>64×32 P2.5 HUB75 點陣，前方加擴散板柔化光點。</p></div>
+<div class="card"><span class="n">SOUND</span><h3>喇叭</h3><p>8Ω 5W，用四個角落固定塊扣住，留 0.1–0.2 mm 組裝間隙。</p></div>
+<div class="card"><span class="n">INPUT</span><h3>控制</h3><p>EC11 旋鈕、IMU，以及用 ESP-NOW 連線的 LilyGO T-QT Pro 控制器、手機網頁（OSC）。</p></div>
+</div>
+<p class="note" style="margin-top:24px">外殼、背蓋與旋鈕以 FDM 3D 列印製作，先把零件的真實模型放進 Fusion，再依位置設計，逐一做干涉檢查。</p>
+</div></section>
+
+<section id="files"><div class="wrap">
+<p class="eyebrow">FILES</p>
+<h2>專案檔案</h2>
+<ul class="clean">
+<li><b>網頁原型：</b><a href="prototype/">prototype/</a>　八個主題、可即時調整參數（單一 HTML 檔，離線也能開）</li>
+<li><b>手機控制頁：</b><a href="../">控制頁</a>　用手機切換世界、拋擲投放</li>
+<li><b>3D 列印檔：</b><a href="https://github.com/eric123941108/an/tree/main/project/hardware/enclosure-stl">hardware/enclosure-stl/</a>　外殼、背蓋、旋鈕、角落固定塊（×4）</li>
+<li><b>Fusion 腳本：</b><a href="https://github.com/eric123941108/an/tree/main/project/hardware/fusion">hardware/fusion/</a>　用 Python 建立外殼的腳本</li>
+<li><b>測試程式：</b><a href="https://github.com/eric123941108/an/tree/main/project/firmware">firmware/</a>　燈板測試、EC11 旋鈕測試（Arduino，ESP32-S3）</li>
+<li><b>原始碼：</b><a href="https://github.com/eric123941108/an">github.com/eric123941108/an</a></li>
+</ul>
+</div></section>
+
+<footer><div class="wrap">王中甫 · 國立清華大學 設計系 · 期末呈現 2026.12</div></footer>
+</body>
+</html>

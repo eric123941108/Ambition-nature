@@ -1,0 +1,1982 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ambient 燈板原型</title>
+<style>
+:root{--bg:#0b0d12;--panel:#141821;--line:#232a36;--text:#e6e9ef;--dim:#8a93a3;--accent:#6fd3ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"PingFang TC","Noto Sans TC",system-ui,sans-serif}
+.wrap{max-width:640px;margin:0 auto;padding:16px 14px 48px}
+h1{font-size:18px;margin:0 0 10px;font-weight:600}
+.tabs{display:flex;gap:6px;margin:0 0 10px}
+.tabs button{flex:1;padding:9px 8px;font-size:14px}
+.tabs button.on{background:#17323f;border-color:#2b5a70;color:#fff}
+.sub{margin:0 0 12px;color:var(--dim);font-size:13px;line-height:1.5;min-height:2.9em}
+.tank{position:relative;border-radius:12px;overflow:hidden;background:#050608;border:1px solid var(--line)}
+canvas{display:block;width:100%;height:auto;touch-action:manipulation;cursor:crosshair}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,6,8,.7);gap:6px;cursor:pointer;text-align:center;padding:16px}
+.overlay b{font-size:17px}
+.overlay span{font-size:13px;color:var(--dim)}
+.hud{display:flex;justify-content:space-between;align-items:center;margin:10px 2px;font-size:13px;color:var(--dim);gap:8px}
+.hud .phase{color:var(--text)}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 10px;font-size:15px;cursor:pointer}
+button:active{transform:scale(.98)}
+button.primary{background:#17323f;border-color:#2b5a70}
+.kind{display:flex;align-items:center;justify-content:center;gap:8px}
+.dot{width:10px;height:10px;border-radius:2px;display:inline-block;flex:none}
+section{margin-top:16px}
+h2{font-size:13px;color:var(--dim);font-weight:500;margin:0 0 8px}
+.row{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:6px;align-items:center}
+.row .name{display:flex;align-items:center;gap:6px;font-size:14px;white-space:nowrap}
+.row .meta{font-size:12px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+.bar{grid-column:1/-1;height:4px;background:#0a0c10;border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;transition:width .3s}
+.slider{display:grid;grid-template-columns:5.5em 1fr 3.8em;align-items:center;gap:8px;font-size:13px;margin-bottom:8px}
+.slider output{color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent)}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+summary{cursor:pointer;font-size:14px}
+.help{font-size:13px;color:var(--dim);line-height:1.75;margin:10px 0 0;padding-left:18px}
+.small-btn{padding:8px 10px;font-size:13px;margin-top:4px}
+.gap{margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Ambient 燈板原型</h1>
+  <div class="tabs" id="tabs"></div>
+  <p class="sub" id="sub"></p>
+  <div class="tank">
+    <canvas id="cv" width="512" height="256"></canvas>
+    <div class="overlay" id="start"><b>點一下開始</b><span>需要開啟聲音（iPhone 請關閉靜音模式）</span></div>
+  </div>
+  <div class="hud"><span class="phase" id="phase"></span><span id="pop"></span><span id="voices">0 個聲部</span></div>
+  <div class="controls">
+    <button class="primary" id="drop"></button>
+    <button id="switch" class="kind"><span class="dot" id="kindDot"></span><span id="kindName"></span></button>
+  </div>
+
+  <section><h2>IMU 模擬</h2>
+    <div class="slider" id="knobRow" style="display:none"><span id="knobLabel">旋鈕</span><input type="range" id="knob" min="0" max="1" step="0.01" value="0.3"><output id="knobOut"></output></div>
+    <div class="slider"><span id="tiltLabel">傾斜</span><input type="range" id="tilt" min="-1" max="1" step="0.05" value="0"><output id="tiltOut">水平</output></div>
+    <div class="controls"><button id="shakeL"></button><button id="shakeS"></button></div>
+    <button class="small-btn" id="level">回正</button>
+  </section>
+
+  <section><h2 id="statusTitle"></h2><div id="statusList"></div></section>
+
+  <section><details><summary>調整參數</summary>
+    <div class="gap" id="sliders"></div>
+    <button class="small-btn" id="nextPhase">跳到下一個時段</button>
+  </details></section>
+
+  <section><details><summary>規則說明</summary>
+    <ul class="help" id="help"></ul>
+  </details></section>
+</div>
+
+<script>
+(function(){
+// ================= ENGINE =================
+const W=64,H=32,CELL=8;
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d');
+const px=new Float32Array(W*H*3);
+const img=ctx.createImageData(W*CELL,H*CELL),D=img.data;
+for(let i=0;i<D.length;i+=4){D[i]=5;D[i+1]=6;D[i+2]=8;D[i+3]=255;}
+const C={speed:1,reverb:0.55,phaseSec:150};
+const GRID=0.5,MAXV=8;
+const rand=(a,b)=>a+Math.random()*(b-a);
+const lerp=(a,b,f)=>a+(b-a)*f;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let theme=null,phase=0,phasePos=0,tilt=0,flash=0,kindIdx=0,t=0;
+const zone=x=>Math.min(6,Math.max(0,Math.floor(x/W*7)));
+
+function setPx(x,y,c,a){
+ x=Math.round(x);y=Math.round(y);if(x<0||y<0||x>=W||y>=H)return;
+ const i=(y*W+x)*3;if(a==null)a=1;
+ px[i]=lerp(px[i],c[0],a);px[i+1]=lerp(px[i+1],c[1],a);px[i+2]=lerp(px[i+2],c[2],a);
+}
+function getPx(x,y){const i=(y*W+x)*3;return [px[i],px[i+1],px[i+2]];}
+const glowCol=(c,g)=>g>0?c.map(v=>v+(255-v)*0.6*g):c;
+
+// ---------- audio ----------
+let AC=null,started=false,dry,revSend,dlySend,drone=null,voices=[],noiseBuf=null,muffle=null;
+function setMuffle(f){if(muffle)muffle.frequency.setTargetAtTime(f,AC.currentTime,0.6);}
+const mtof=m=>440*Math.pow(2,(m-69)/12);
+const NN=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const noteName=m=>NN[((m%12)+12)%12]+(Math.floor(m/12)-1);
+const rootAdj=p=>p.root>6?p.root-12:p.root;
+const curPhase=()=>theme.phases[phase];
+function degMidi(deg,oct){const p=curPhase();return 60+rootAdj(p)+p.iv[((deg%7)+7)%7]+12*Math.floor(deg/7)+oct;}
+
+function makeIR(sec){
+ const len=Math.floor(AC.sampleRate*sec),b=AC.createBuffer(2,len,AC.sampleRate);
+ for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.4);}
+ return b;
+}
+function initAudio(){
+ AC=new (window.AudioContext||window.webkitAudioContext)();
+ noiseBuf=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate);
+ const nd=noiseBuf.getChannelData(0);for(let i=0;i<nd.length;i++)nd[i]=Math.random()*2-1;
+ const comp=AC.createDynamicsCompressor();comp.threshold.value=-18;comp.ratio.value=3;
+ const master=AC.createGain();master.gain.value=0.85;muffle=AC.createBiquadFilter();muffle.type='lowpass';muffle.frequency.value=20000;master.connect(muffle);muffle.connect(comp);comp.connect(AC.destination);
+ dry=AC.createGain();dry.gain.value=0.8;dry.connect(master);
+ const conv=AC.createConvolver();conv.buffer=makeIR(5.5);
+ revSend=AC.createGain();revSend.gain.value=C.reverb;revSend.connect(conv);conv.connect(master);
+ const dl=AC.createDelay(3);dl.delayTime.value=0.75;
+ const fb=AC.createGain();fb.gain.value=0.42;
+ const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=2200;
+ dlySend=AC.createGain();dlySend.gain.value=0.35;
+ dlySend.connect(dl);dl.connect(lp);lp.connect(fb);fb.connect(dl);
+ const dlOut=AC.createGain();dlOut.gain.value=0.55;lp.connect(dlOut);dlOut.connect(master);dlOut.connect(revSend);
+ startDrone();
+}
+function route(g,useDelay){g.connect(dry);g.connect(revSend);if(useDelay)g.connect(dlySend);}
+
+function bell(t0,m,v){
+ const f=mtof(m);
+ const car=AC.createOscillator();car.frequency.value=f;
+ const mod=AC.createOscillator();mod.frequency.value=f*3.5;
+ const mg=AC.createGain();mg.gain.setValueAtTime(f*1.2,t0);mg.gain.exponentialRampToValueAtTime(1,t0+1.8);
+ mod.connect(mg);mg.connect(car.frequency);
+ const o2=AC.createOscillator();o2.frequency.value=f*2.01;const g2=AC.createGain();g2.gain.value=0.22;
+ const g=AC.createGain();g.gain.setValueAtTime(0.0001,t0);
+ g.gain.exponentialRampToValueAtTime(0.17*v,t0+0.015);g.gain.exponentialRampToValueAtTime(0.0001,t0+4.5);
+ car.connect(g);o2.connect(g2);g2.connect(g);route(g,true);
+ [car,mod,o2].forEach(o=>{o.start(t0);o.stop(t0+4.6);});
+ return t0+4.6;
+}
+function pad(t0,m,v){
+ const f=mtof(m);
+ const lp=AC.createBiquadFilter();lp.type='lowpass';lp.Q.value=0.4;
+ lp.frequency.setValueAtTime(400,t0);lp.frequency.linearRampToValueAtTime(1500,t0+2.2);lp.frequency.linearRampToValueAtTime(450,t0+8);
+ const g=AC.createGain();g.gain.setValueAtTime(0,t0);
+ g.gain.linearRampToValueAtTime(0.08*v,t0+1.7);g.gain.setValueAtTime(0.08*v,t0+3.8);g.gain.linearRampToValueAtTime(0,t0+8);
+ const os=[['triangle',-7,1],['triangle',7,1],['sawtooth',0,0.3]].map(([ty,dt,lv])=>{
+   const o=AC.createOscillator();o.type=ty;o.frequency.value=f;o.detune.value=dt;
+   const og=AC.createGain();og.gain.value=lv;o.connect(og);og.connect(lp);return o;});
+ lp.connect(g);route(g,false);
+ os.forEach(o=>{o.start(t0);o.stop(t0+8.1);});
+ return t0+8.1;
+}
+function sub(t0,m,v){
+ const f=mtof(m);
+ const o=AC.createOscillator();o.frequency.value=f;
+ const o2=AC.createOscillator();o2.frequency.value=f*2;const g2=AC.createGain();g2.gain.value=0.25;
+ const g=AC.createGain();g.gain.setValueAtTime(0.0001,t0);
+ g.gain.linearRampToValueAtTime(0.3*v,t0+0.8);g.gain.exponentialRampToValueAtTime(0.0001,t0+6);
+ o.connect(g);o2.connect(g2);g2.connect(g);route(g,false);
+ [o,o2].forEach(x=>{x.start(t0);x.stop(t0+6.1);});
+ return t0+6.1;
+}
+function tin(t0,m,v){
+ const f=mtof(m);
+ const car=AC.createOscillator();car.frequency.value=f;
+ const mod=AC.createOscillator();mod.frequency.value=f*1.41;
+ const mg=AC.createGain();mg.gain.setValueAtTime(f*2,t0);mg.gain.exponentialRampToValueAtTime(1,t0+0.35);
+ mod.connect(mg);mg.connect(car.frequency);
+ const g=AC.createGain();g.gain.setValueAtTime(0.0001,t0);
+ g.gain.exponentialRampToValueAtTime(0.13*v,t0+0.004);g.gain.exponentialRampToValueAtTime(0.0001,t0+1.6);
+ car.connect(g);route(g,true);
+ [car,mod].forEach(o=>{o.start(t0);o.stop(t0+1.7);});
+ return t0+1.7;
+}
+function plop(t0,m,v){
+ const f=mtof(m);
+ const o=AC.createOscillator();o.frequency.setValueAtTime(f*2.2,t0);o.frequency.exponentialRampToValueAtTime(f,t0+0.08);
+ const g=AC.createGain();g.gain.setValueAtTime(0.0001,t0);
+ g.gain.exponentialRampToValueAtTime(0.28*v,t0+0.005);g.gain.exponentialRampToValueAtTime(0.0001,t0+0.9);
+ o.connect(g);route(g,false);o.start(t0);o.stop(t0+1);
+ return t0+1;
+}
+function blip(t0,m,v){
+ const o=AC.createOscillator();o.frequency.value=mtof(m);
+ const g=AC.createGain();g.gain.setValueAtTime(0.0001,t0);
+ g.gain.exponentialRampToValueAtTime(0.04*v,t0+0.006);g.gain.exponentialRampToValueAtTime(0.0001,t0+0.28);
+ o.connect(g);route(g,true);o.start(t0);o.stop(t0+0.3);
+}
+function thunder(t0){
+ const s=AC.createBufferSource();s.buffer=noiseBuf;s.loop=true;
+ const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=220;lp.Q.value=0.5;
+ const g=AC.createGain();g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(0.5,t0+0.3);g.gain.exponentialRampToValueAtTime(0.0001,t0+5.5);
+ s.connect(lp);lp.connect(g);g.connect(dry);g.connect(revSend);
+ const c=AC.createBufferSource();c.buffer=noiseBuf;c.loop=true;
+ const hp=AC.createBiquadFilter();hp.type='highpass';hp.frequency.value=1500;
+ const cg=AC.createGain();cg.gain.setValueAtTime(0.0001,t0);cg.gain.exponentialRampToValueAtTime(0.12,t0+0.01);cg.gain.exponentialRampToValueAtTime(0.0001,t0+0.5);
+ c.connect(hp);hp.connect(cg);cg.connect(dry);cg.connect(revSend);
+ s.start(t0,Math.random());s.stop(t0+5.6);c.start(t0,Math.random());c.stop(t0+0.6);
+}
+function thump(t0,m,v){
+ const f=mtof(m);
+ const o=AC.createOscillator();o.frequency.setValueAtTime(f*1.3,t0);o.frequency.exponentialRampToValueAtTime(f,t0+0.12);
+ const o2=AC.createOscillator();o2.type='triangle';o2.frequency.value=f*2;const g2=AC.createGain();g2.gain.value=0.12;
+ const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=500;
+ const g=AC.createGain();g.gain.setValueAtTime(0.0001,t0);g.gain.exponentialRampToValueAtTime(0.32*v,t0+0.04);g.gain.exponentialRampToValueAtTime(0.0001,t0+1.8);
+ o.connect(lp);o2.connect(g2);g2.connect(lp);lp.connect(g);route(g,false);
+ [o,o2].forEach(x=>{x.start(t0);x.stop(t0+1.9);});
+ return t0+1.9;
+}
+function whoosh(t0,v){
+ if(!AC)return;
+ const s=AC.createBufferSource();s.buffer=noiseBuf;s.loop=true;
+ const bp=AC.createBiquadFilter();bp.type='bandpass';bp.Q.value=4;bp.frequency.setValueAtTime(3200,t0);bp.frequency.exponentialRampToValueAtTime(350,t0+1.6);
+ const g=AC.createGain();g.gain.setValueAtTime(0.0001,t0);g.gain.exponentialRampToValueAtTime(0.09*v,t0+0.25);g.gain.exponentialRampToValueAtTime(0.0001,t0+1.8);
+ s.connect(bp);bp.connect(g);route(g,true);s.start(t0,Math.random());s.stop(t0+1.9);
+}
+function playWhoosh(v){if(started)whoosh(AC.currentTime+0.01,v);}
+const SYN={bell,pad,sub,tin,plop,thump};
+function activeVoices(){if(!AC)return 0;const n=AC.currentTime;voices=voices.filter(e=>e>n);return voices.length;}
+function quant(now){return Math.max(now+0.02,Math.ceil((now+0.03)/GRID)*GRID+rand(-0.03,0.03));}
+function playNote(type,deg,oct,v,cb,force){
+ if(!started||activeVoices()>=MAXV+(force?2:0))return null;
+ const t0=quant(AC.currentTime),m=degMidi(deg,oct);
+ voices.push(SYN[type](t0,m,v));
+ if(cb)setTimeout(cb,Math.max(0,(t0-AC.currentTime)*1000));
+ return noteName(m);
+}
+function playBlip(deg,oct,v,delay){if(started)blip(AC.currentTime+0.01+(delay||0),degMidi(deg,oct),v);}
+function playThunder(delay){if(started)thunder(AC.currentTime+delay);}
+
+function startDrone(){
+ const now=AC.currentTime;
+ const g=AC.createGain();g.gain.setValueAtTime(0,now);
+ const lfo=AC.createOscillator();lfo.frequency.value=0.05;const lg=AC.createGain();lg.gain.value=0.012;lfo.connect(lg);lg.connect(g.gain);lfo.start();
+ const mk=lvl=>{const o=AC.createOscillator();const og=AC.createGain();og.gain.value=lvl;o.connect(og);og.connect(g);o.start();return o;};
+ const o1=mk(1),o2=mk(0.6),o3=mk(0.25);
+ g.connect(dry);g.connect(revSend);
+ const ns=AC.createBufferSource();ns.buffer=noiseBuf;ns.loop=true;
+ const nf=AC.createBiquadFilter();nf.type='lowpass';nf.frequency.value=600;nf.Q.value=0.7;
+ const nl=AC.createOscillator();nl.frequency.value=0.03;const nlg=AC.createGain();nlg.gain.value=320;nl.connect(nlg);nlg.connect(nf.frequency);nl.start();
+ const ng=AC.createGain();ng.gain.setValueAtTime(0,now);
+ ns.connect(nf);nf.connect(ng);ng.connect(dry);ng.connect(revSend);ns.start();
+ drone={o1,o2,o3,g,ng,nf};setDrone(true);setDroneMix(theme.drone,4);
+}
+function setDrone(instant){
+ if(!drone)return;const r=rootAdj(curPhase()),n=AC.currentTime,tc=instant?0.01:3;
+ drone.o1.frequency.setTargetAtTime(mtof(36+r),n,tc);
+ drone.o2.frequency.setTargetAtTime(mtof(43+r),n,tc);
+ drone.o3.frequency.setTargetAtTime(mtof(60+r),n,tc);
+}
+function setDroneMix(d,tc){
+ if(!drone)return;const n=AC.currentTime;
+ drone.g.gain.setTargetAtTime(d.tone,n,tc||1.5);
+ drone.ng.gain.setTargetAtTime(d.noise,n,tc||1.5);
+ drone.nf.frequency.setTargetAtTime(d.freq,n,tc||1.5);
+}
+function setNoise(l){if(drone)drone.ng.gain.setTargetAtTime(l,AC.currentTime,0.8);}
+
+function phaseBlend(){
+ const ph=theme.phases,cur=ph[phase],nx=ph[(phase+1)%ph.length];
+ const bf=clamp((phasePos-(C.phaseSec-12))/12,0,1);
+ return {top:cur.top.map((v,i)=>lerp(v,nx.top[i],bf)),bot:cur.bot.map((v,i)=>lerp(v,nx.bot[i],bf)),light:lerp(cur.light,nx.light,bf),cur};
+}
+
+// ================= THEME: AQUARIUM =================
+function makeAquarium(){
+ const SAND=29;
+ const p={};
+ const KINDS=[
+  {id:'pellet',name:'顆粒',sound:'bell',color:[255,200,80],sink:3.5,bites:1},
+  {id:'flake',name:'片狀',sound:'pad',color:[170,255,210],sink:1.5,bites:3},
+  {id:'worm',name:'沉底蟲',sound:'sub',color:[255,90,90],sink:6,bites:1},
+ ];
+ const SPECIES=[
+  {id:'small',name:'小藍',role:'高音',spr:["T.BB.","TBBEB","T.BB."],color:[90,200,255],oct:12,band:[4,16],speed:6,sight:14,chase:1.6,react:0.35,diet:['pellet','flake'],start:2},
+  {id:'mid',name:'小綠',role:'中音',spr:["..BBB..","TBBBBB.","TTBBBEB","..BBB.."],color:[80,230,140],oct:0,band:[5,19],speed:5,sight:18,chase:1.9,react:0.3,diet:['pellet','flake'],start:1},
+  {id:'big',name:'大粉',role:'低音',spr:["...BBBB..","T.BBBBBB.","TTBBBBBEB","T.BBBBBB.","...BBBB.."],color:[255,120,160],oct:-12,band:[7,20],speed:3.5,sight:26,chase:2.1,react:0.2,diet:['pellet','flake'],start:1},
+  {id:'bottom',name:'底棲',role:'低頻',spr:["T.BBBBBB..","TTBBBBBBEB",".TBBBBBBBW"],color:[220,180,90],oct:-24,band:[25,25],speed:2.2,sight:70,chase:2.2,react:0,diet:['worm'],start:1},
+ ];
+ SPECIES.forEach(s=>{s.w=s.spr[0].length;s.h=s.spr.length;});
+ const plants=[{x:4,h:11},{x:6,h:7},{x:16,h:6},{x:42,h:13},{x:44,h:9},{x:55,h:8},{x:59,h:5}];
+ const sandNoise=Array.from({length:W*(H-SAND)},()=>Math.random());
+ let fishes,foods,bubbles,eggs,bubbleT,wave,last;
+
+ function makeFish(sp,x,y,full,baby){
+  const shade=baby?rand(0.85,1.1):1;
+  return {sp,w:sp.w,h:sp.h,x:x??rand(0,W-sp.w),y:y??rand(sp.band[0],sp.band[1]),vx:0,vy:0,
+   dir:Math.random()<.5?1:-1,full:full??0.4,eats:0,glow:baby?1:0,wt:null,wtT:0,cool:0,starve:0,scared:0,
+   leaving:false,fade:1,bt:rand(4,20),color:sp.color.map(v=>Math.min(255,v*shade))};
+ }
+ const countOf=sp=>fishes.filter(f=>f.sp===sp&&!f.leaving).length;
+ const population=()=>fishes.filter(f=>!f.leaving).length+eggs.length;
+ function nearestFood(f){
+  if(f.full>0.97||f.cool>0||f.leaving||f.scared>0)return null;
+  const cx=f.x+f.w/2,cy=f.y+f.h/2;let best=null,bd=1e9;
+  for(const fd of foods){
+   if(fd.bites<=0||fd.y<2||!f.sp.diet.includes(fd.type.id))continue;
+   if(fd.life<f.sp.react/C.speed)continue;
+   const d=Math.hypot(fd.x-cx,fd.y-cy);if(d<=f.sp.sight&&d<bd){bd=d;best=fd;}
+  }
+  return best?{fd:best,d:bd}:null;
+ }
+ function bite(f,fd){
+  const idx=fd.type.bites-fd.bites;fd.bites--;
+  f.full=Math.min(1,f.full+(fd.type.bites>1?0.15:0.3));f.eats++;f.cool=0.8;f.glow=1;
+  const n=playNote(fd.type.sound,fd.deg+idx*2,f.sp.oct,0.45+0.55*f.full,()=>{f.glow=1;},true);
+  if(n)last[f.sp.id]=n;
+  if(f.eats>=p.breed&&f.full>0.6&&population()<p.maxFish){
+   f.eats=0;f.full-=0.2;eggs.push({sp:f.sp,x:f.x+f.w/2,y:f.y+f.h/2,t:5});
+  }
+ }
+ const surfY=x=>clamp(Math.round(1.5-tilt*(x-31.5)/31.5*1.5+wave*0.8*Math.sin(x*0.5+t*6)),0,3);
+
+ return {
+  id:'aquarium',name:'水族箱',
+  sub:'點水族箱餵魚，飼料碰到魚就發出一個音。吃得夠多的魚會生小魚，餓太久的魚會離開。',
+  dropLabel:'投放（隨機位置）',kindLabel:'飼料',tiltLabel:'傾斜・水流',shakeLabels:['輕輕晃','用力搖'],statusTitle:'魚群',
+  kinds:KINDS,
+  phases:[
+   {name:'清晨',mode:'F Lydian',root:5,iv:[0,2,4,6,7,9,11],top:[45,70,125],bot:[10,18,45],light:0.9},
+   {name:'白天',mode:'C Ionian',root:0,iv:[0,2,4,5,7,9,11],top:[20,105,135],bot:[4,28,50],light:1},
+   {name:'黃昏',mode:'A Aeolian',root:9,iv:[0,2,3,5,7,8,10],top:[105,55,110],bot:[22,10,40],light:0.85},
+   {name:'夜晚',mode:'D Dorian',root:2,iv:[0,2,3,5,7,9,10],top:[12,18,58],bot:[2,4,16],light:0.6},
+  ],
+  drone:{tone:0.05,noise:0.022,freq:600},
+  params:[
+   {k:'breed',l:'繁殖門檻',min:1,max:8,st:1,def:3,fmt:v=>v+' 口'},
+   {k:'maxFish',l:'數量上限',min:4,max:30,st:1,def:16,fmt:v=>v+' 條'},
+   {k:'hungerSec',l:'飢餓時間',min:30,max:300,st:10,def:90,fmt:v=>v+'s'},
+   {k:'leaveSec',l:'離開時間',min:10,max:120,st:5,def:40,fmt:v=>v+'s'},
+  ],
+  p,
+  help:`<li><b>點水族箱</b>：在那個位置丟飼料。<b>投放按鈕</b>：隨機位置，等同最簡單的 LilyGO 版本。</li>
+   <li><b>發聲</b>：飼料碰到魚的那一刻發一個音。落點決定音高（水面 7 個小點＝7 個音區，左低右高），魚的種類決定八度。</li>
+   <li><b>顆粒</b>：一口吃完，一個鐘聲。<b>片狀</b>：可以被咬 3 口，每口往上疊一個和弦音。<b>沉底蟲</b>：只有底棲魚吃，發出低頻。</li>
+   <li><b>魚群變多</b>：吃滿「繁殖門檻」口數且夠飽就產卵，幾秒後孵出小魚。<b>變少</b>：餓過「離開時間」就游走，每種至少留一條。</li>
+   <li>魚會吐泡泡，泡泡破掉時有很輕的高音，魚越多點綴越密。</li>
+   <li><b>傾斜</b>：水往低處流，飼料落點和音高跟著偏移。<b>輕輕晃</b>：波浪＋一串泡泡琶音。<b>用力搖</b>：魚群受驚四散。</li>
+   <li><b>時段</b>：F Lydian → C Ionian → A Aeolian → D Dorian。</li>`,
+  init(){
+   fishes=[];foods=[];bubbles=[];eggs=[];bubbleT=2;wave=0;last={};
+   SPECIES.forEach(sp=>{for(let i=0;i<sp.start;i++)fishes.push(makeFish(sp));});
+  },
+  popText(){return `魚 ${population()}／${p.maxFish}`;},
+  drop(x,k){const ty=KINDS[k];foods.push({x,y:1,type:ty,deg:zone(x),life:0,s:Math.random()*6,bites:ty.bites});},
+  shake(strong){
+   wave=Math.min(1.2,wave+(strong?1:0.5));
+   const n=strong?16:8;
+   for(let i=0;i<n;i++)bubbles.push({x:rand(1,W-2),y:rand(SAND-8,SAND-1),v:rand(4,9),s:Math.random()*6,loud:Math.random()<(strong?0.6:0.8)});
+   if(strong)for(const f of fishes){
+    if(f.leaving)continue;
+    const cx=f.x+f.w/2,away=cx<W/2?-1:1;
+    f.scared=rand(3,5);f.wt=[away<0?rand(0,8):rand(W-8,W),rand(f.sp.band[0],f.sp.band[1]+f.h)];f.wtT=5;
+    f.vx=away*f.sp.speed*3;f.vy=rand(-3,3);
+   }
+  },
+  step(dt){
+   const S=C.speed;
+   wave=Math.max(0,wave-dt*0.35);
+   for(const f of fishes){
+    f.full=Math.max(0,f.full-dt/p.hungerSec);
+    f.glow=Math.max(0,f.glow-dt*1.6);f.cool-=dt;f.scared=Math.max(0,f.scared-dt);
+    f.starve=f.full<=0?f.starve+dt:0;
+    if(!f.leaving&&f.starve>p.leaveSec&&countOf(f.sp)>1){f.leaving=true;f.wt=[f.x<W/2?-20:W+20,f.y];}
+    const cx=f.x+f.w/2,cy=f.y+f.h/2,near=nearestFood(f);
+    let tx,ty,sp,chase=false;
+    if(f.leaving){tx=f.wt[0];ty=f.wt[1];sp=f.sp.speed*0.8;f.fade-=dt/4;}
+    else if(near){
+     tx=near.fd.x;ty=near.fd.y;sp=f.sp.speed*f.sp.chase;chase=true;
+     if(near.d<f.w/2+1)bite(f,near.fd);
+    }else{
+     f.wtT-=dt;
+     if(!f.wt||f.wtT<0||Math.hypot(f.wt[0]-cx,f.wt[1]-cy)<1.5){
+      f.wt=[rand(f.w/2,W-f.w/2),rand(f.sp.band[0]+f.h/2,f.sp.band[1]+f.h/2)];f.wtT=rand(4,10);
+     }
+     tx=f.wt[0];ty=f.wt[1];sp=f.sp.speed*(0.35+0.65*f.full);
+    }
+    if(f.scared>0&&!f.leaving)sp=f.sp.speed*2.2;
+    const dx=tx-cx,dy=ty-cy,d=Math.hypot(dx,dy)||1,k=Math.min(1,dt*2.5);
+    const tvx=d>0.5?dx/d*sp:0,tvy=d>0.5?dy/d*sp:0;
+    f.vx+=(tvx-f.vx)*k;f.vy+=(tvy-f.vy)*k;
+    f.x+=(f.vx+tilt*2.5)*dt*S;f.y+=f.vy*dt*S;
+    if(!f.leaving){
+     const bottom=f.sp.id==='bottom';
+     const ymin=(chase&&!bottom)?1:f.sp.band[0],ymax=(chase&&!bottom)?SAND-1-f.h:f.sp.band[1];
+     f.x=clamp(f.x,0,W-f.w);f.y=clamp(f.y,ymin,ymax);
+     f.bt-=dt;
+     if(f.bt<0){f.bt=rand(10,25);bubbles.push({x:f.dir>0?f.x+f.w:f.x-1,y:f.y,v:rand(3,5),s:Math.random()*6});}
+    }
+    if(Math.abs(f.vx)>0.3)f.dir=Math.sign(f.vx);
+   }
+   fishes=fishes.filter(f=>f.fade>0);
+   for(const e of eggs){
+    e.t-=dt;if(e.y<SAND-1)e.y+=dt*0.6;
+    if(e.t<=0){
+     fishes.push(makeFish(e.sp,clamp(e.x-e.sp.w/2,0,W-e.sp.w),clamp(e.y,e.sp.band[0],e.sp.band[1]),0.5,true));
+     playBlip(4,e.sp.oct+24,1);
+    }
+   }
+   eggs=eggs.filter(e=>e.t>0);
+   for(const fd of foods){
+    fd.life+=dt;
+    if(fd.y<SAND-1){
+     fd.y=Math.min(SAND-1,fd.y+fd.type.sink*dt*S);
+     if(fd.type.id==='flake')fd.x+=Math.sin(t*1.6+fd.s)*dt*1.5*S;
+     fd.x+=tilt*6*dt*S;
+    }
+    fd.x=clamp(fd.x,0,W-1);
+   }
+   foods=foods.filter(fd=>fd.bites>0&&fd.life<30);
+   bubbleT-=dt;
+   if(bubbleT<0){bubbleT=rand(2.5,6);const pl=plants[Math.floor(Math.random()*plants.length)];bubbles.push({x:pl.x+rand(-1,2),y:SAND-1,v:rand(3,5),s:Math.random()*6});}
+   for(const b of bubbles){b.y-=b.v*dt*S;b.x+=tilt*4*dt*S;}
+   bubbles=bubbles.filter(b=>{
+    if(b.y>1.5)return true;
+    if(b.loud||Math.random()<0.45)playBlip([0,2,4,7][Math.floor(Math.random()*4)],24,0.6+Math.random()*0.4);
+    return false;
+   });
+  },
+  draw(pb){
+   const {top,bot,light}=pb;
+   for(let y=0;y<H;y++){
+    const f=y/(SAND-1);
+    for(let x=0;x<W;x++){
+     const i=(y*W+x)*3;
+     if(y>=SAND){const n=sandNoise[(y-SAND)*W+x];const s=(0.5+0.4*n)*light;px[i]=200*s;px[i+1]=165*s;px[i+2]=105*s;continue;}
+     let r=lerp(top[0],bot[0],f),g=lerp(top[1],bot[1],f),b=lerp(top[2],bot[2],f);
+     const ca=0.85+(0.15+wave*0.3)*Math.sin(x*0.35+t*(0.9+wave*3)+Math.sin(y*0.3+t*0.5)*2);
+     r*=ca;g*=ca;b*=ca;
+     if(y===surfY(x)){r+=25;g+=30;b+=35;}
+     px[i]=r;px[i+1]=g;px[i+2]=b;
+    }
+   }
+   for(let z=0;z<7;z++)setPx(Math.floor((z+0.5)*W/7),0,[90,110,130]);
+   for(const pl of plants)for(let k=0;k<pl.h;k++){
+    const sw=Math.sin(t*0.8+k*0.35+pl.x)*k/6*(1+wave*2)+tilt*k/4,v=(0.55+0.45*k/pl.h)*light;
+    setPx(pl.x+sw,SAND-1-k,[35*v,175*v,85*v]);
+   }
+   for(const b of bubbles)setPx(b.x+Math.sin(t*3+b.s)*0.6,b.y,[180,225,255],0.75);
+   for(const fd of foods){
+    const a=fd.life>25?(30-fd.life)/5:1,c=fd.type.color;
+    if(fd.type.id==='flake'){setPx(fd.x,fd.y,c,a);if(fd.bites>1)setPx(fd.x+1,fd.y,c,a*0.7);}
+    else if(fd.type.id==='worm'){const w=Math.sin(t*8+fd.s)>0?1:0;setPx(fd.x-1,fd.y-w,c,a);setPx(fd.x,fd.y,c,a);setPx(fd.x+1,fd.y-(1-w),c,a);}
+    else setPx(fd.x,fd.y,c,a);
+   }
+   for(const e of eggs)setPx(e.x,e.y,e.sp.color.map(v=>v*0.5+120),Math.sin(t*10)>0?0.9:0.5);
+   for(const f of fishes){
+    const s=f.sp.spr,br=(0.4+0.6*f.full)*(0.7+0.3*light),a=Math.max(0,f.fade);
+    for(let r=0;r<f.h;r++)for(let c=0;c<f.w;c++){
+     const ch=s[r][c];if(ch==='.')continue;
+     let col;
+     if(ch==='B')col=f.color.map(v=>v*br);
+     else if(ch==='T')col=f.color.map(v=>v*br*0.6);
+     else if(ch==='E')col=[15,15,25];
+     else col=[160,160,150].map(v=>v*br);
+     if(ch!=='E')col=glowCol(col,f.glow);
+     setPx(f.dir>0?f.x+c:f.x+(f.w-1-c),f.y+r,col,a);
+    }
+   }
+  },
+  status(){
+   return SPECIES.map(sp=>{
+    const list=fishes.filter(f=>f.sp===sp&&!f.leaving),eg=eggs.filter(e=>e.sp===sp).length;
+    const avg=list.length?list.reduce((a,f)=>a+f.full,0)/list.length:0;
+    return {name:sp.name,role:sp.role,color:sp.color,meta:`${list.length} 條${eg?` ＋${eg} 顆卵`:''}${last[sp.id]?` · 最近 ${last[sp.id]}`:''}`,bar:avg};
+   });
+  },
+ };
+}
+
+// ================= THEME: RAIN =================
+function makeRain(){
+ const G=28;
+ const p={};
+ const KINDS=[
+  {name:'細雨',color:[150,190,255],rate:7,dur:7,vy:[12,16],v:0.45,prob:0.4,cw:12},
+  {name:'大雨',color:[100,150,255],rate:16,dur:6,vy:[18,24],v:0.7,prob:0.4,cw:16},
+  {name:'冰雹',color:[235,240,255],rate:3,dur:4,vy:[20,26],v:1,prob:0.95,cw:10},
+ ];
+ const UMB=[
+  {id:'red',name:'紅傘',role:'中音・鐘聲',color:[220,60,55],syn:'bell',oct:0},
+  {id:'yellow',name:'黃傘',role:'高音・鐘聲',color:[240,195,50],syn:'bell',oct:12},
+  {id:'clear',name:'透明傘',role:'更高・玻璃般的輕音',color:[200,225,240],syn:'blip',oct:24},
+  {id:'black',name:'黑傘',role:'低音・悶鼓聲',color:[88,92,110],syn:'thump',oct:-12},
+ ];
+ const COATS=[[70,90,140],[150,110,70],[90,120,90],[160,70,80],[110,110,120]];
+ let seed=3;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+ const hash=(x,y)=>{const h=Math.sin(x*127.1+y*311.7)*43758.5453;return h-Math.floor(h);};
+ const buildings=[];
+ for(let x=0;x<W;){const w=4+Math.floor(rnd()*6),top=8+Math.floor(rnd()*9);buildings.push({x,w,top,shade:0.8+rnd()*0.4});x+=w+(rnd()<0.3?1:0);}
+ const winLit=new Map();
+ const lamps=[16,48];
+ const occ=new Int16Array(W*H);
+ let clouds,drops,splashes,puddles,wet,people,gust,stormT,noiseT,last,cool,dryT,pid;
+ function spawnCloud(x,k){
+  const K=KINDS[k],w=K.cw;
+  const shape=Array.from({length:w},(_,i)=>1+Math.round(1.6*Math.sin(Math.PI*i/(w-1))+Math.random()*0.8));
+  clouds.push({x,y:rand(0.5,2),w,k,t:0,dur:K.dur*rand(0.8,1.2),acc:0,seed:Math.random()*9,shape});
+  if(k===1){const n=playNote('pad',zone(x),-12,0.6,null,true);if(n)last.pad=n;}
+ }
+ function spawnPerson(){
+  const dir=Math.random()<.5?1:-1;
+  people.push({id:pid++,x:dir>0?-4:W+3,dir,speed:rand(2,3.6),u:Math.floor(Math.random()*UMB.length),coat:COATS[Math.floor(Math.random()*COATS.length)],
+   open:true,wet:0,dt:rand(1,3),walk:Math.random()*6,stop:0,stopT:rand(4,12),inPud:false,glow:0});
+ }
+ function canopyCells(pp){
+  if(!pp.open)return [];
+  const tiltX=Math.abs(tilt+gust)>0.4?Math.sign(tilt+gust):0,x=Math.round(pp.x)+tiltX,y0=G-9;
+  const c=[];for(let k=-2;k<=2;k++)c.push([x+k,y0]);for(let k=-3;k<=3;k++)c.push([x+k,y0+1]);c.push([x-3,y0+2],[x+3,y0+2]);
+  return c;
+ }
+ function sound(kind,deg,d,umb){
+  const K=KINDS[d.k],key=kind+':'+deg;
+  const prob=d.drip?0.8:K.prob;
+  if(t-(cool[key]??-9)<0.3||Math.random()>prob)return;
+  cool[key]=t;
+  const v=(d.drip?0.35:K.v)*rand(0.8,1);
+  if(kind==='puddle'){const n=playNote('plop',deg,-12,v,null,false);if(n)last.puddle=n;return;}
+  if(umb.syn==='blip'){playBlip(deg,umb.oct,v*0.9);last[umb.id]=noteName(degMidi(deg,umb.oct));return;}
+  const n=playNote(umb.syn,deg,umb.oct,v,null,false);if(n)last[umb.id]=n;
+ }
+ function groundHit(d,x){
+  const pd=puddles.find(q=>Math.abs(q.x-x)<=q.w/2);
+  if(pd){pd.w=Math.min(16,pd.w+(d.drip?0.05:0.12));pd.ripple=1;pd.rx=x;sound('puddle',zone(x),d,null);return;}
+  splashes.push({x,y:G-1,t:0.2});
+  wet[x]+=d.k===2?0.5:1;
+  if(d.k===2&&!d.drip&&t-(cool.hail??-9)>0.8&&Math.random()<0.5){cool.hail=t;const n=playNote('sub',zone(x),-24,0.8,null,false);if(n)last.hail=n;}
+  let sum=0;for(let k=-2;k<=2;k++)sum+=wet[clamp(x+k,0,W-1)];
+  if(sum>16&&!puddles.some(q=>Math.abs(q.x-x)<q.w/2+3)){puddles.push({x,w:2,ripple:0.6,rx:x});for(let k=-2;k<=2;k++)wet[clamp(x+k,0,W-1)]*=0.4;}
+ }
+ function lightning(withCloud){
+  flash=1;setTimeout(()=>{flash=Math.max(flash,0.7);},160);
+  playThunder(rand(0.3,1.2));
+  if(withCloud)spawnCloud(rand(8,W-8),1);
+  for(const pp of people)pp.speed=Math.min(6,pp.speed*1.6),pp.stop=0;
+ }
+ return {
+  id:'rain',name:'下雨',
+  sub:'下雨的街道。點天空召喚一朵雲，雨滴打在路人的傘上就會發聲，每種顏色的傘有自己的聲音。雨下得越大，撐傘出門的人越多；雨停了，大家收傘離開。',
+  dropLabel:'召喚雲（隨機位置）',kindLabel:'雨',tiltLabel:'傾斜・風',shakeLabels:['一陣風','打雷'],statusTitle:'街上的傘',
+  kinds:KINDS,
+  phases:[
+   {name:'陰天',mode:'G Mixolydian',root:7,iv:[0,2,4,5,7,9,10],top:[70,78,92],bot:[30,33,42],light:0.8},
+   {name:'雷雨',mode:'A Aeolian',root:9,iv:[0,2,3,5,7,8,10],top:[30,30,48],bot:[10,10,18],light:0.55,storm:true},
+   {name:'雨停',mode:'F Lydian',root:5,iv:[0,2,4,6,7,9,11],top:[95,120,155],bot:[45,58,80],light:1},
+   {name:'夜雨',mode:'D Dorian',root:2,iv:[0,2,3,5,7,9,10],top:[14,18,40],bot:[3,4,12],light:0.5},
+  ],
+  drone:{tone:0.03,noise:0.012,freq:1800},
+  params:[
+   {k:'amount',l:'雨量',min:0.3,max:2.5,st:0.1,def:1,fmt:v=>'×'+(+v).toFixed(1)},
+   {k:'maxPeople',l:'行人上限',min:1,max:12,st:1,def:6,fmt:v=>v+' 人'},
+   {k:'drySec',l:'乾掉時間',min:20,max:300,st:10,def:90,fmt:v=>v+'s'},
+  ],
+  p,
+  help:`<li><b>點天空</b>：在那個位置飄來一朵雲並下雨。<b>召喚雲按鈕</b>：隨機位置。</li>
+   <li><b>傘就是樂器</b>：雨滴打在傘上才發聲，落點左右決定音高（7 個音區，左低右高），傘的顏色決定音色：紅傘＝中音鐘聲、黃傘＝高音鐘聲、透明傘＝更高的玻璃般輕音、黑傘＝低沉的悶鼓聲。</li>
+   <li><b>細雨</b>：雨滴少而輕。<b>大雨</b>：雨滴多，雲出現時會先鋪一個低音 pad。<b>冰雹</b>：顆粒少但重，打到傘上會彈一下，落地時偶爾發出低頻重音。</li>
+   <li><b>行人變多變少</b>：雨下得越大，撐傘走上街的人越多（最多「行人上限」）。雨停幾秒後，大家會收起傘、不再發聲，慢慢走出畫面。行人偶爾會停下來等一下。</li>
+   <li><b>水窪</b>：雨落在路面上會積成水窪，打在水窪上是低音水滴聲。行人踩過水窪會濺起水花，也發出一聲。水窪會慢慢乾掉（「乾掉時間」）。傘上的雨水會從傘緣滴下來。</li>
+   <li><b>傾斜</b>：起風，雨斜著下，大家的傘也會跟著歪。<b>一陣風</b>：傘被吹得一晃，甩下一串水滴。<b>打雷</b>：閃電、雷聲，行人加快腳步，接著一陣大雨。</li>
+   <li><b>時段</b>：陰天 G Mixolydian → 雷雨 A Aeolian（會自己打雷）→ 雨停 F Lydian → 夜雨 D Dorian。晚上街燈和窗戶會亮起來。</li>`,
+  init(){
+   clouds=[];drops=[];splashes=[];puddles=[{x:30,w:5,ripple:0,rx:30}];wet=new Float32Array(W);people=[];gust=0;stormT=rand(15,30);noiseT=0;last={};cool={};dryT=0;pid=1;
+   spawnPerson();people[0].x=rand(10,50);
+  },
+  popText(){return `行人 ${people.length} · 撐傘 ${people.filter(q=>q.open).length}`;},
+  drop(x,k){spawnCloud(x,k);},
+  shake(strong){
+   if(!strong){
+    gust=(Math.random()<.5?-1:1)*0.9;
+    for(const pp of people){if(!pp.open)continue;pp.glow=1;const n=Math.round(1+pp.wet*5);for(let i=0;i<n;i++)drops.push({x:Math.round(pp.x)+(Math.random()<.5?-3:3),y:G-7,vx:gust*4,vy:rand(4,8),k:0,drip:true});}
+   }else lightning(true);
+  },
+  step(dt){
+   const S=C.speed,ph=curPhase();
+   gust*=Math.max(0,1-dt*0.8);
+   const wind=tilt+gust;
+   if(ph.storm){stormT-=dt;if(stormT<0){stormT=rand(25,50);lightning(Math.random()<0.6);}}
+   for(const c of clouds){
+    const K=KINDS[c.k];c.t+=dt;c.x+=(wind*4+0.3*Math.sin(t*0.2+c.seed))*dt*S;
+    if(c.t<c.dur){c.acc+=K.rate*p.amount*dt*S;while(c.acc>=1){c.acc--;drops.push({x:c.x+rand(-c.w/2+1,c.w/2-1),y:c.y+2.5,vx:wind*10,vy:rand(K.vy[0],K.vy[1]),k:c.k,bounced:false});}}
+   }
+   clouds=clouds.filter(c=>c.t<c.dur+3&&c.x>-20&&c.x<W+20);
+   const rd=drops.filter(d=>!d.drip).length;
+   dryT=rd>2?0:dryT+dt;
+   if(people.length<p.maxPeople&&Math.random()<Math.min(1,rd/40)*0.5*dt*S)spawnPerson();
+   occ.fill(0);
+   for(const pp of people){
+    if(pp.open&&dryT>6)pp.open=false;
+    if(!pp.open&&rd>8&&dryT===0)pp.open=true;
+    pp.glow=Math.max(0,pp.glow-dt*2);
+    if(pp.stop>0)pp.stop-=dt;
+    else{
+     pp.x+=pp.dir*pp.speed*dt*S;pp.walk+=dt*pp.speed*2*S;
+     pp.stopT-=dt;if(pp.stopT<0&&pp.open){pp.stopT=rand(6,15);pp.stop=rand(2,5);}
+    }
+    if(!pp.open&&dryT>6)pp.speed=Math.max(pp.speed,3);
+    for(const [cx,cy] of canopyCells(pp))if(cx>=0&&cx<W)occ[cy*W+cx]=pp.id;
+    const pd=puddles.find(q=>Math.abs(q.x-pp.x)<=q.w/2);
+    if(pd&&!pp.inPud&&pp.stop<=0){pd.ripple=1;pd.rx=pp.x;splashes.push({x:Math.round(pp.x),y:G-1,t:0.3});if(t-(cool['step'+pp.id]??-9)>0.8){cool['step'+pp.id]=t;const n=playNote('plop',zone(pp.x),-12,0.5,null,false);if(n)last.puddle=n;}}
+    pp.inPud=!!pd;
+    pp.wet=Math.max(0,pp.wet-dt*0.03);
+    pp.dt-=dt;
+    if(pp.open&&pp.wet>0.05&&pp.dt<0){pp.dt=rand(0.6,2)/pp.wet;drops.push({x:Math.round(pp.x)+(Math.random()<.5?-3:3),y:G-6,vx:0,vy:6,k:0,drip:true});}
+   }
+   people=people.filter(pp=>pp.x>-6&&pp.x<W+6);
+   const alive=[];
+   for(const d of drops){
+    if(!d.drip)d.vx+=((wind*10)-d.vx)*Math.min(1,dt*3);else d.vy+=dt*20;
+    if(d.bounced)d.vy+=dt*40;
+    d.x+=d.vx*dt*S;d.y+=d.vy*dt*S;
+    if(d.x<0||d.x>=W||d.y<-6)continue;
+    const xi=Math.round(d.x),yi=Math.round(d.y);
+    if(yi>=G){groundHit(d,clamp(xi,0,W-1));continue;}
+    if(yi>=0){
+     const o=occ[yi*W+xi];
+     if(o&&!d.drip){
+      const pp=people.find(q=>q.id===o);
+      if(pp){pp.wet=Math.min(1,pp.wet+0.03);pp.glow=Math.max(pp.glow,0.6);splashes.push({x:xi,y:yi-1,t:0.25});sound(pp.u,zone(xi),d,UMB[pp.u]);}
+      if(d.k===2&&!d.bounced){d.bounced=true;d.vy=-6;d.y=yi-1;alive.push(d);}
+      continue;
+     }
+    }
+    alive.push(d);
+   }
+   drops=alive;
+   for(const sp of splashes)sp.t-=dt;
+   splashes=splashes.filter(sp=>sp.t>0);
+   for(let x=0;x<W;x++)wet[x]=Math.max(0,wet[x]-dt*6/p.drySec);
+   for(const q of puddles){q.w-=dt*8/p.drySec;q.ripple=Math.max(0,q.ripple-dt*2);}
+   puddles.sort((a,b)=>a.x-b.x);
+   for(let i=0;i<puddles.length-1;i++){const a=puddles[i],b=puddles[i+1];if(a.x+a.w/2>=b.x-b.w/2){const l=Math.min(a.x-a.w/2,b.x-b.w/2),r=Math.max(a.x+a.w/2,b.x+b.w/2);b.x=(l+r)/2;b.w=Math.min(18,r-l);a.w=0;}}
+   puddles=puddles.filter(q=>q.w>=1);
+   noiseT-=dt;
+   if(noiseT<0){noiseT=0.3;setNoise(0.008+Math.min(1,rd/70)*0.05);}
+  },
+  draw(pb){
+   const {top,bot,light}=pb,night=light<0.75;
+   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=(y*W+x)*3;
+    if(y>=G){const n=hash(x,y),v=(0.55+0.2*n)*light;px[i]=40*v+6;px[i+1]=44*v+7;px[i+2]=54*v+10;continue;}
+    const f=y/(G-1);px[i]=lerp(top[0],bot[0],f);px[i+1]=lerp(top[1],bot[1],f);px[i+2]=lerp(top[2],bot[2],f);
+   }
+   for(let z=0;z<7;z++)setPx(Math.floor((z+0.5)*W/7),0,[90,100,120],0.5);
+   for(const b of buildings){
+    const c=[34*b.shade,38*b.shade,50*b.shade].map(v=>v*(0.6+0.5*light));
+    for(let y=b.top;y<G;y++)for(let x=b.x;x<b.x+b.w&&x<W;x++){
+     let col=c;
+     const wx=(x-b.x)%3===1&&x<b.x+b.w-1,wy=(y-b.top)%4===1&&y<G-3;
+     if(wx&&wy){const on=hash(x,y)>(night?0.68:0.85);col=on?(night?[255,200,110]:[120,135,155].map(v=>v*light)):c.map(v=>v*1.25);}
+     setPx(x,y,col);
+    }
+   }
+   for(const lx of lamps){
+    for(let y=14;y<G;y++)setPx(lx,y,[60*light+10,64*light+10,72*light+12]);
+    setPx(lx+1,14,[60*light+10,64*light+10,72*light+12]);
+    const on=night?1:0.35;
+    setPx(lx+2,15,[255,215,140],0.6+0.4*on);
+    for(const [ox,oy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1]])setPx(lx+2+ox,15+oy,[255,210,140],0.25*on);
+    for(let y=G;y<H;y++)setPx(lx+2,y,[255,210,140],0.25*on*(1-(y-G)/5));
+   }
+   const refl=[lerp(bot[0],top[0],0.5)*0.8+25,lerp(bot[1],top[1],0.5)*0.8+40,lerp(bot[2],top[2],0.5)*0.8+60];
+   for(const q of puddles){
+    for(let x=Math.round(q.x-q.w/2);x<=Math.round(q.x+q.w/2);x++){
+     const rp=q.ripple*Math.max(0,1-Math.abs(x-q.rx)/4);
+     setPx(x,G,glowCol(refl,rp));
+     if(q.w>6&&Math.abs(x-q.x)<q.w/2-2)setPx(x,G+1,refl.map(v=>v*0.7));
+    }
+   }
+   const skin=[225,185,150].map(v=>v*(0.6+0.4*light));
+   for(const pp of people){
+    const x=Math.round(pp.x),y0=G-9,u=UMB[pp.u];
+    const coat=pp.coat.map(v=>v*(0.55+0.45*light));
+    setPx(x,y0+3,skin);
+    for(let y=y0+4;y<=y0+6;y++){setPx(x-1,y,coat);setPx(x,y,coat.map(v=>v*0.85));}
+    const step=pp.stop>0?0:Math.floor(pp.walk)%2;
+    setPx(x-1+step,y0+7,[40,40,48]);setPx(x-step,y0+8,[40,40,48]);setPx(x-1+step,y0+8,[40,40,48],0.6);
+    if(pp.open){
+     const cells=canopyCells(pp);
+     const base=u.id==='clear'?u.color.map(v=>v*(0.5+0.4*light)):u.color.map(v=>v*(0.6+0.4*light));
+     cells.forEach(([cx,cy],i)=>{const hi=i<5?1.25:0.95;setPx(cx,cy,glowCol(base.map(v=>Math.min(255,v*hi)),pp.glow*0.7),u.id==='clear'?0.55:1);});
+     setPx(x,y0+2,[70,70,80]);
+    }else{for(let y=y0+3;y<=y0+6;y++)setPx(x+1,y,u.color.map(v=>v*(0.5+0.4*light)));}
+   }
+   for(const c of clouds){
+    const a=Math.min(1,c.t/0.6,(c.dur+3-c.t)/3);
+    const base=[150,155,170].map(v=>v*(0.55+0.45*light)),under=[105,110,125].map(v=>v*(0.55+0.45*light));
+    for(let i=0;i<c.w;i++){const x=c.x-c.w/2+i,hgt=c.shape[i];for(let k=0;k<=hgt;k++)setPx(x,c.y+2-k,k===0?under:base,a*0.95);}
+   }
+   for(const d of drops){
+    if(d.drip){setPx(d.x,d.y,[150,190,240],0.8);continue;}
+    const K=KINDS[d.k];
+    if(d.k===1){setPx(d.x,d.y,K.color,0.9);setPx(d.x-d.vx*0.06,d.y-1,K.color,0.45);}
+    else setPx(d.x,d.y,K.color,d.k===2?1:0.75);
+   }
+   for(const sp of splashes){const a=sp.t/0.25;setPx(sp.x-1,sp.y,[180,210,255],a*0.8);setPx(sp.x+1,sp.y,[180,210,255],a*0.8);}
+  },
+  status(){
+   const sumW=puddles.reduce((a,q)=>a+q.w,0),L=k=>last[k]?` · 最近 ${last[k]}`:'';
+   return UMB.map((u,i)=>{const n=people.filter(q=>q.u===i&&q.open).length;return {name:u.name,role:u.role,color:u.id==='black'?[110,115,130]:u.color,meta:`${n} 把撐開${L(u.id)}`,bar:Math.min(1,n/3)};})
+    .concat([{name:'水窪',role:'低音・水滴與踩水聲',color:[90,140,220],meta:`${puddles.length} 個・共 ${Math.round(sumW)} 格${L('puddle')}`,bar:Math.min(1,sumW/40)}]);
+  },
+ };
+}
+
+// ================= THEME: RIPPLE =================
+function makeRipple(){
+ const p={};
+ const KINDS=[
+  {name:'小石子',color:[200,210,225],sound:'bell',oct:12,speed:9,life:3.5,v:0.7,rings:1,bright:1},
+  {name:'大石頭',color:[160,150,140],sound:'plop',oct:-12,speed:5.5,life:6,v:0.9,rings:2,bright:1},
+  {name:'落葉',color:[210,170,80],sound:null,oct:0,speed:4,life:4.5,v:0.3,rings:1,bright:0.5},
+ ];
+ let ripples,pads,pairs,last,stir,quietT,growAcc,nextId,noiseT,ambT,fadingPad,chordCool,sparkBudget;
+ function makePad(x,y){return {x:x??rand(6,W-6),y:y??rand(5,H-5),size:Math.random()<0.4?2:1,bob:0,hits:0,flower:0,cool:0,fade:1};}
+ function spawnPad(){
+  for(let i=0;i<12;i++){const x=rand(5,W-5),y=rand(4,H-4);if(!pads.some(q=>Math.hypot(q.x-x,q.y-y)<6)){pads.push(makePad(x,y));return true;}}
+  return false;
+ }
+ function addRipple(x,y,k,silent,scale,amb){
+  const K=KINDS[k],sc=scale||1;
+  ripples.push({id:nextId++,x,y,r:0,k,deg:zone(x),speed:K.speed*sc,life:K.life*sc,age:0,base:sc,amp:sc,amb:!!amb,walls:new Set(),hitPads:new Set()});
+  if(!silent){
+   if(K.sound){const n=playNote(K.sound,zone(x),K.oct,K.v,null,true);if(n)last.drop=n;}
+   else playBlip(zone(x),12,0.4);
+  }
+  if(amb)return;
+  stir+=K.rings*sc;growAcc+=sc;quietT=0;
+ }
+ function circleX(a,b){
+  const d=Math.hypot(b.x-a.x,b.y-a.y);
+  if(d<0.01||d>a.r+b.r||d<Math.abs(a.r-b.r))return null;
+  const l=(a.r*a.r-b.r*b.r+d*d)/(2*d),h=Math.sqrt(Math.max(0,a.r*a.r-l*l));
+  const mx=a.x+l*(b.x-a.x)/d,my=a.y+l*(b.y-a.y)/d;
+  return [[mx+h*(b.y-a.y)/d,my-h*(b.x-a.x)/d],[mx-h*(b.y-a.y)/d,my+h*(b.x-a.x)/d]];
+ }
+ return {
+  id:'ripple',name:'水波',
+  sub:'點水面丟一顆石頭，產生一圈往外擴散的水波。兩圈水波相遇時會疊出和聲，水波推動荷葉時荷葉也會發聲。',
+  dropLabel:'丟石頭（隨機位置）',kindLabel:'石頭',tiltLabel:'傾斜・風',shakeLabels:['輕輕晃','拍水面'],statusTitle:'水面上的東西',
+  kinds:KINDS,
+  phases:[
+   {name:'晨霧',mode:'F Lydian',root:5,iv:[0,2,4,6,7,9,11],top:[70,95,120],bot:[30,45,65],light:0.85},
+   {name:'正午',mode:'C Ionian',root:0,iv:[0,2,4,5,7,9,11],top:[40,120,150],bot:[10,55,80],light:1},
+   {name:'黃昏',mode:'A Aeolian',root:9,iv:[0,2,3,5,7,8,10],top:[120,80,95],bot:[40,25,50],light:0.8},
+   {name:'月夜',mode:'D Dorian',root:2,iv:[0,2,3,5,7,9,10],top:[15,25,55],bot:[4,8,22],light:0.55},
+  ],
+  drone:{tone:0.045,noise:0.012,freq:900},
+  params:[
+   {k:'grow',l:'長荷葉門檻',min:2,max:15,st:1,def:6,fmt:v=>v+' 圈'},
+   {k:'maxPads',l:'荷葉上限',min:2,max:10,st:1,def:6,fmt:v=>v+' 片'},
+   {k:'bloomHits',l:'開花門檻',min:1,max:10,st:1,def:4,fmt:v=>v+' 次'},
+   {k:'calmSec',l:'平靜時間',min:15,max:200,st:5,def:50,fmt:v=>v+'s'},
+  ],
+  p,
+  help:`<li><b>點水面</b>：在那個位置丟一顆石頭。<b>丟石頭按鈕</b>：隨機位置。</li>
+   <li><b>落水</b>：落點左右決定音高（7 個音區，左低右高）。<b>小石子</b>＝高音鐘聲、細波、擴散快；<b>大石頭</b>＝低音水滴聲、兩圈粗波、擴散慢；<b>落葉</b>＝幾乎無聲，只有很輕的波。</li>
+   <li><b>兩圈水波相遇</b>：交會點會發亮，並把兩顆石頭的音一起發出來，變成和聲。交會點沿著圓周移動時，會灑出細碎的高音。兩顆石頭丟得越近，越快相遇，所以距離就是節奏。</li>
+   <li><b>碰到邊緣</b>：水波撞到水族箱邊緣時，發出一聲較小的回音。</li>
+   <li><b>荷葉</b>：水波經過時會晃動並發出輕響。被晃夠多次（「開花門檻」）就開花，花的聲音是 pad。水面一直被擾動，荷葉會慢慢變多；平靜太久，花會闔起來，荷葉也會漂走。</li>
+   <li><b>傾斜</b>：起風，水波和荷葉往低處飄，相遇的時機跟著改變。<b>輕輕晃</b>：一片細碎的小波紋。<b>拍水面</b>：幾圈大波一起出現。</li>
+   <li><b>時段</b>：晨霧 F Lydian → 正午 C Ionian → 黃昏 A Aeolian → 月夜 D Dorian。</li>`,
+  init(){
+   ripples=[];pads=[];pairs=new Map();last={};stir=0;quietT=0;growAcc=0;nextId=1;noiseT=0;ambT=rand(6,12);fadingPad=null;chordCool=0;sparkBudget=0;
+   for(let i=0;i<3;i++)spawnPad();
+  },
+  popText(){return `水波 ${ripples.length}`;},
+  drop(x,k,y){addRipple(x,y??rand(4,H-4),k,false,1);},
+  shake(strong){
+   if(!strong){
+    for(let i=0;i<7;i++)addRipple(rand(2,W-2),rand(2,H-2),2,true,0.45);
+    for(let i=0;i<4;i++)playBlip(Math.floor(rand(0,7)),12,0.5,0.05+i*rand(0.08,0.2));
+   }else{
+    for(let i=0;i<3;i++)addRipple(rand(8,W-8),rand(5,H-5),1,i>0,1);
+    for(const q of pads){q.bob=1;q.hits++;}
+   }
+  },
+  step(dt){
+   const S=C.speed;
+   quietT+=dt;stir*=Math.max(0,1-dt*0.2);
+   ambT-=dt;
+   if(ambT<0){ambT=rand(8,18);addRipple(rand(4,W-4),rand(4,H-4),2,false,0.35,true);}
+   for(const r of ripples){
+    const K=KINDS[r.k];
+    r.age+=dt*S;r.r+=r.speed*dt*S;r.x+=tilt*3*dt*S;
+    r.amp=Math.max(0,1-r.age/r.life)*r.base;
+    const dists=[r.x,W-1-r.x,r.y,H-1-r.y];
+    for(let i=0;i<4;i++){
+     if(!r.walls.has(i)&&r.r>=dists[i]){
+      r.walls.add(i);
+      if(K.sound&&r.walls.size<=2&&r.amp>0.25&&r.base>0.5)playNote(K.sound,r.deg,K.oct,K.v*r.amp*0.35,null,false);
+     }
+    }
+    for(const q of pads){
+     if(r.hitPads.has(q)||r.amp<0.12)continue;
+     const d=Math.hypot(q.x-r.x,q.y-r.y);
+     if(Math.abs(d-r.r)<1){
+      r.hitPads.add(q);q.bob=1;if(!r.amb)q.hits++;
+      if(q.cool<=0){
+       q.cool=0.8;
+       const n=q.flower>0.5?playNote('pad',zone(q.x)+2,12,0.5,null,false):playNote('bell',zone(q.x),0,0.25+0.3*r.amp,null,false);
+       if(n)last.pad=n;
+      }
+      if(q.hits>=p.bloomHits&&q.flower===0){q.flower=0.01;playBlip(zone(q.x)+4,24,0.9);}
+     }
+    }
+   }
+   ripples=ripples.filter(r=>r.amp>0&&r.r<90);
+   chordCool-=dt;sparkBudget=Math.min(3,sparkBudget+dt*4);
+   const cur=new Map();
+   for(let i=0;i<ripples.length;i++)for(let j=i+1;j<ripples.length;j++){
+    const a=ripples[i],b=ripples[j];
+    if(a.amp<0.2||b.amp<0.2||a.r<0.5||b.r<0.5||a.amb||b.amb)continue;
+    const pts=circleX(a,b);if(!pts)continue;
+    const key=a.id+'-'+b.id;
+    let st=pairs.get(key);
+    if(!st){
+     st={spark:rand(0.3,0.6),a,b};
+     if(chordCool<=0){chordCool=0.35;
+     const v=0.25+0.45*Math.min(a.amp,b.amp);
+     const n1=playNote('bell',a.deg,0,v,null,true);
+     const n2=playNote('bell',b.deg===a.deg?b.deg+2:b.deg,0,v,null,true);
+     if(n1&&n2)last.chord=n1+'＋'+n2;}
+    }else{
+     st.spark-=dt*S;
+     if(st.spark<0&&sparkBudget>=1){sparkBudget--;st.spark=rand(0.3,0.6);playBlip((Math.random()<.5?a.deg:b.deg)+7,12,0.5*Math.min(a.amp,b.amp)+0.2);}
+    }
+    st.pts=pts;cur.set(key,st);
+   }
+   pairs=cur;
+   for(const q of pads){
+    q.bob=Math.max(0,q.bob-dt*1.5);q.cool-=dt;
+    q.x=clamp(q.x+tilt*1.2*dt*S,2,W-3);
+    if(q.flower>0&&q.flower<1&&quietT<p.calmSec)q.flower=Math.min(1,q.flower+dt/1.5);
+    if(quietT>p.calmSec&&q.flower>0){q.flower=Math.max(0,q.flower-dt/4);if(q.flower===0)q.hits=0;}
+   }
+   if(growAcc>=p.grow&&pads.length<p.maxPads){growAcc=0;if(spawnPad())playBlip(4,24,0.8);}
+   if(!fadingPad&&quietT>p.calmSec*1.5&&pads.length>2)fadingPad=pads[0];
+   if(fadingPad){fadingPad.fade-=dt/4;if(fadingPad.fade<=0){pads=pads.filter(q=>q!==fadingPad);fadingPad=null;quietT=p.calmSec*1.2;}}
+   if(pads.length>p.maxPads&&!fadingPad)fadingPad=pads[0];
+   noiseT-=dt;
+   if(noiseT<0){noiseT=0.3;setNoise(0.008+Math.min(1,stir/12)*0.03);}
+  },
+  draw(pb){
+   const {top,bot,light}=pb;
+   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=(y*W+x)*3,f=(x/W+y/H)/2;
+    const ca=0.88+0.12*Math.sin(x*0.3+t*0.6+Math.sin(y*0.4+t*0.4)*2);
+    px[i]=lerp(top[0],bot[0],f)*ca;px[i+1]=lerp(top[1],bot[1],f)*ca;px[i+2]=lerp(top[2],bot[2],f)*ca;
+   }
+   for(let z=0;z<7;z++)setPx(Math.floor((z+0.5)*W/7),0,[120,140,160],0.5);
+   if(light<0.7){
+    for(let k=0;k<9;k++){const a=k/9*Math.PI*2;setPx(50+Math.cos(a)*1.6+Math.sin(t*1.3+k)*0.4,7+Math.sin(a)*1.6,[200,210,230],0.45);}
+    setPx(50,7,[220,225,240],0.6);
+   }
+   for(const q of pads){
+    const v=light*(0.8+0.4*q.bob),c=[50*v,150*v,80*v],a=q.fade;
+    const yy=q.y-q.bob*0.6;
+    setPx(q.x,yy,c,a);setPx(q.x+1,yy,c,a);setPx(q.x,yy+1,c,a);setPx(q.x+1,yy+1,c,a*0.8);
+    if(q.size>1){setPx(q.x-1,yy,c,a);setPx(q.x+2,yy+1,c,a);setPx(q.x,yy-1,c,a*0.8);}
+    if(q.flower>0)setPx(q.x+0.5,yy-0.5,[255,150,200].map(v=>v*(0.6+0.4*light)),q.flower*a);
+   }
+   for(const r of ripples){
+    const K=KINDS[r.k],ex=1+Math.abs(tilt)*0.25;
+    const col=[170,230,255].map(v=>v*(0.6+0.4*light));
+    const rings=K.rings===2&&r.r>2.5?[r.r,r.r-2.2]:[r.r];
+    for(const rr of rings){
+     const n=Math.max(10,Math.ceil(2*Math.PI*rr*1.3));
+     for(let k=0;k<n;k++){const a=k/n*Math.PI*2;setPx(r.x+Math.cos(a)*rr*ex,r.y+Math.sin(a)*rr,col,Math.min(1,r.amp*0.85*K.bright));}
+    }
+    if(r.age<0.3)setPx(r.x,r.y,[240,250,255],1-r.age/0.3);
+   }
+   for(const st of pairs.values())for(const [x,y] of st.pts)setPx(x,y,[255,255,245],Math.min(1,0.5+Math.min(st.a.amp,st.b.amp)));
+  },
+  status(){
+   const fl=pads.filter(q=>q.flower>0.5).length,L=k=>last[k]?` · 最近 ${last[k]}`:'';
+   return [
+    {name:'水波',role:'落水與回音',color:[150,210,240],meta:`${ripples.length} 圈${L('drop')}`,bar:Math.min(1,ripples.length/6)},
+    {name:'交會',role:'兩圈疊出和聲',color:[235,240,250],meta:`${pairs.size} 處${L('chord')}`,bar:Math.min(1,pairs.size/4)},
+    {name:'荷葉',role:'被水波推動時發聲',color:[60,160,90],meta:`${pads.length}／${p.maxPads} 片${L('pad')}`,bar:pads.length/p.maxPads},
+    {name:'花',role:'開花後變成 pad',color:[255,150,200],meta:`${fl} 朵`,bar:pads.length?fl/pads.length:0},
+   ];
+  },
+ };
+}
+
+// ================= THEME: KOI POND =================
+function makeKoi(){
+ const p={};
+ const KINDS=[
+  {name:'一顆',color:[235,170,80],count:1,spread:0,float:false,life:16},
+  {name:'一把',color:[235,170,80],count:6,spread:5,float:false,life:16},
+  {name:'麵包屑',color:[245,228,190],count:3,spread:2,float:true,life:35},
+ ];
+ const TYPES=[
+  {id:'kohaku',name:'紅白',role:'中音・鐘聲',syn:'bell',oct:0,colors:[[240,238,230],[230,70,45]],start:2,len:6},
+  {id:'ogon',name:'黃金',role:'高音・鐘聲',syn:'bell',oct:12,colors:[[255,200,60],[255,225,130]],start:1,len:5},
+  {id:'karasu',name:'烏鯉',role:'低音・水滴',syn:'plop',oct:-12,colors:[[45,45,52],[80,80,92]],start:1,len:7},
+  {id:'shiro',name:'白鯉',role:'和聲・pad',syn:'pad',oct:0,colors:[[232,234,236],[205,212,220]],start:1,len:6},
+ ];
+ const stones=[];
+ [[2,2],[3,3],[1,4],[60,27],[61,29],[59,29],[62,28],[2,28],[3,29],[1,29]].forEach(([x,y])=>stones.push([x,y,0.7+Math.random()*0.3]));
+ const lilies=[[52,6],[12,22],[34,27]];
+ let fish,foods,ripples,last,quietT,cool,budget,hideT,clapT,ambT,hits;
+ function makeFish(tp,x,y,baby){
+  return {tp,x:x??rand(10,W-10),y:y??rand(6,H-6),a:rand(0,Math.PI*2),v:3,len:baby?3:tp.len,maxLen:tp.len,
+   full:0.5,eats:0,glow:baby?1:0,wt:null,wtT:0,startle:0,hidden:false,fade:1,seed:Math.random()*9,
+   patch:Array.from({length:8},()=>Math.random()<0.45?1:0)};
+ }
+ const vis=()=>fish.filter(f=>!f.hidden);
+ function nearestFood(f){
+  let best=null,bd=1e9;
+  for(const fd of foods){
+   const d=Math.hypot(fd.x-f.x,fd.y-f.y),sight=fd.age<2.5?40:14;
+   if(d<sight&&d<bd){bd=d;best=fd;}
+  }
+  return best;
+ }
+ function circles(f){
+  const dx=Math.cos(f.a),dy=Math.sin(f.a),m=f.len/2;
+  return [[f.x,f.y],[f.x-dx*m,f.y-dy*m]];
+ }
+ function collide(a,b,now){
+  const key=a.seed<b.seed?a.seed+'|'+b.seed:b.seed+'|'+a.seed;
+  if(now-(cool[key]??-9)<1.5)return;
+  cool[key]=now;
+  const rv=Math.hypot(Math.cos(a.a)*a.v-Math.cos(b.a)*b.v,Math.sin(a.a)*a.v-Math.sin(b.a)*b.v);
+  const inten=clamp(rv/12,0.25,1),cx=(a.x+b.x)/2,cy=(a.y+b.y)/2;
+  ripples.push({x:cx,y:cy,r:0,speed:6,life:1,age:0,col:[255,245,220]});
+  a.glow=b.glow=1;a.a+=rand(0.5,1)*(Math.random()<.5?-1:1);b.a+=rand(0.5,1)*(Math.random()<.5?-1:1);
+  hits++;
+  if(budget<1)return;
+  budget--;
+  const d=zone(cx);
+  const n1=playNote(a.tp.syn,d,a.tp.oct,0.35+0.55*inten,null,false);
+  const n2=playNote(b.tp.syn,d+(rv>6?4:2),b.tp.oct,0.3+0.5*inten,null,false);
+  if(n1)last[a.tp.id]=n1;if(n2)last[b.tp.id]=n2;
+ }
+ return {
+  id:'koi',name:'鯉魚池',
+  sub:'俯視一座鯉魚池。點水面撒飼料，落水的水波會把魚吸引過來。魚吃東西不會發聲，魚和魚撞在一起時才會發聲。',
+  dropLabel:'撒飼料（隨機位置）',kindLabel:'飼料',tiltLabel:'傾斜・水流',shakeLabels:['輕輕晃','拍手'],statusTitle:'鯉魚',
+  kinds:KINDS,
+  phases:[
+   {name:'清晨',mode:'F Lydian',root:5,iv:[0,2,4,6,7,9,11],top:[60,100,95],bot:[25,50,50],light:0.85},
+   {name:'正午',mode:'C Ionian',root:0,iv:[0,2,4,5,7,9,11],top:[40,120,110],bot:[10,60,60],light:1},
+   {name:'黃昏',mode:'A Aeolian',root:9,iv:[0,2,3,5,7,8,10],top:[110,85,70],bot:[40,30,30],light:0.8},
+   {name:'夜晚',mode:'D Dorian',root:2,iv:[0,2,3,5,7,9,10],top:[15,32,42],bot:[3,10,15],light:0.55},
+  ],
+  drone:{tone:0.045,noise:0.01,freq:700},
+  params:[
+   {k:'breed',l:'繁殖門檻',min:2,max:12,st:1,def:5,fmt:v=>v+' 口'},
+   {k:'maxFish',l:'數量上限',min:3,max:16,st:1,def:10,fmt:v=>v+' 條'},
+   {k:'calmSec',l:'躲起來時間',min:15,max:200,st:5,def:45,fmt:v=>v+'s'},
+   {k:'rate',l:'碰撞聲密度',min:1,max:8,st:1,def:3,fmt:v=>v+' 次/秒'},
+  ],
+  p,
+  help:`<li><b>點水面</b>：在那個位置撒飼料。<b>撒飼料按鈕</b>：隨機位置。飼料落水會產生一圈水波，附近的魚會被吸引過來；剛落水的 2.5 秒內，遠一點的魚也會注意到。</li>
+   <li><b>吃東西不會發聲</b>，只有<b>魚和魚撞在一起</b>才發聲。碰撞的位置左右決定音高（7 個音區，左低右高），兩條魚各發一個音，疊成和聲；撞得越用力，越大聲，和聲也越開（三度變五度）。</li>
+   <li><b>四種鯉魚</b>：紅白＝中音鐘聲、黃金＝高音鐘聲、烏鯉＝低音水滴聲、白鯉＝pad。哪兩條魚撞在一起，就決定和聲的音色。</li>
+   <li><b>一顆</b>：一條魚去吃。<b>一把</b>：撒出好幾顆，魚群搶食，碰撞最密集。<b>麵包屑</b>：浮在水面，會被水流帶著漂，魚會一路追。</li>
+   <li><b>變多</b>：吃滿「繁殖門檻」口數就會生出一條小魚，小魚吃東西會慢慢長大。<b>變少</b>：太久沒餵（「躲起來時間」），魚會一條一條躲到石頭下面；再撒飼料就會出來。</li>
+   <li><b>傾斜</b>：水流把魚和麵包屑往低處推。<b>輕輕晃</b>：魚受驚四散。<b>拍手</b>：就像真的在鯉魚池邊拍手，所有魚會游到中間，撞成一團。</li>
+   <li><b>時段</b>：清晨 F Lydian → 正午 C Ionian → 黃昏 A Aeolian → 夜晚 D Dorian。</li>`,
+  init(){
+   fish=[];foods=[];ripples=[];last={};quietT=0;cool={};budget=2;hideT=0;clapT=0;ambT=rand(5,10);hits=0;
+   TYPES.forEach(tp=>{for(let i=0;i<tp.start;i++)fish.push(makeFish(tp));});
+  },
+  popText(){return `鯉魚 ${vis().length}／${p.maxFish}`;},
+  drop(x,k,y){
+   const K=KINDS[k];y=y??rand(4,H-4);
+   for(let i=0;i<K.count;i++)foods.push({x:clamp(x+rand(-K.spread,K.spread),2,W-3),y:clamp(y+rand(-K.spread,K.spread)*0.6,2,H-3),k,age:0});
+   ripples.push({x,y,r:0,speed:8,life:1.6,age:0,col:[200,235,240]});
+   quietT=0;
+   for(const f of fish)if(f.hidden){f.hidden=false;}
+  },
+  shake(strong){
+   if(!strong){for(const f of vis()){f.startle=1.5;f.a=rand(0,Math.PI*2);}}
+   else{clapT=3;quietT=0;for(const f of fish)f.hidden=false;ripples.push({x:W/2,y:H/2,r:0,speed:12,life:1.4,age:0,col:[230,240,245]});}
+  },
+  step(dt){
+   const S=C.speed,now=t;
+   quietT+=dt;clapT-=dt;budget=Math.min(3,budget+dt*p.rate);
+   ambT-=dt;
+   if(ambT<0){ambT=rand(6,14);const f=vis()[Math.floor(Math.random()*vis().length)];if(f)ripples.push({x:f.x,y:f.y,r:0,speed:5,life:0.9,age:0,col:[190,225,230]});}
+   for(const fd of foods){
+    fd.age+=dt;
+    if(KINDS[fd.k].float){fd.x+=(tilt*4+Math.sin(t*0.5+fd.y)*0.4)*dt*S;fd.y+=Math.cos(t*0.4+fd.x)*0.3*dt*S;fd.x=clamp(fd.x,1,W-2);fd.y=clamp(fd.y,1,H-2);}
+   }
+   foods=foods.filter(fd=>fd.age<KINDS[fd.k].life);
+   if(quietT>p.calmSec){
+    hideT-=dt;
+    if(hideT<0&&vis().length>2){hideT=4;const f=vis()[0];f.hidden=true;f.wt=[f.x<W/2?3:W-4,f.y<H/2?3:H-4];}
+   }
+   const V=vis();
+   for(const f of fish){
+    f.glow=Math.max(0,f.glow-dt*2);f.startle-=dt;
+    f.full=Math.max(0,f.full-dt/120);
+    f.fade=clamp(f.fade+(f.hidden?-dt/3:dt/1.5),f.hidden?0.12:0,1);
+    let tx,ty,sp,turn=2.5,chase=false;
+    const fd=f.hidden?null:nearestFood(f);
+    if(f.hidden){tx=f.wt[0];ty=f.wt[1];sp=2;}
+    else if(clapT>0){tx=W/2+Math.sin(f.seed)*3;ty=H/2+Math.cos(f.seed)*2;sp=8;turn=4;chase=true;}
+    else if(f.startle>0){tx=f.x+Math.cos(f.a)*10;ty=f.y+Math.sin(f.a)*10;sp=11;turn=1;}
+    else if(fd){tx=fd.x;ty=fd.y;sp=6.5;turn=3.8;chase=true;
+     if(Math.hypot(fd.x-f.x,fd.y-f.y)<1.3){
+      foods=foods.filter(q=>q!==fd);f.full=Math.min(1,f.full+0.25);f.eats++;
+      if(f.len<f.maxLen&&f.eats%2===0)f.len++;
+      if(f.eats>=p.breed&&fish.length<p.maxFish){f.eats=0;const b=makeFish(f.tp,f.x,f.y,true);fish.push(b);playBlip(4,f.tp.oct+24,0.9);}
+     }}
+    else{
+     f.wtT-=dt;
+     if(!f.wt||f.wtT<0||Math.hypot(f.wt[0]-f.x,f.wt[1]-f.y)<2){f.wt=[rand(6,W-6),rand(4,H-4)];f.wtT=rand(4,9);}
+     tx=f.wt[0];ty=f.wt[1];sp=2.2+f.full*1.3;
+    }
+    let want=Math.atan2(ty-f.y,tx-f.x);
+    if(!chase&&!f.hidden){
+     for(const o of V){if(o===f)continue;const d=Math.hypot(o.x-f.x,o.y-f.y);if(d<8){want+=(((o.x-f.x)*Math.sin(f.a)-(o.y-f.y)*Math.cos(f.a))>0?1.3:-1.3)*(1-d/8);}}
+    }
+    if(f.x<4||f.x>W-5||f.y<3||f.y>H-4){if(!f.hidden)want=Math.atan2(H/2-f.y,W/2-f.x);}
+    let diff=((want-f.a+Math.PI*3)%(Math.PI*2))-Math.PI;
+    f.a+=clamp(diff,-turn*dt*S,turn*dt*S);
+    f.v+=(sp-f.v)*Math.min(1,dt*2);
+    f.x+=(Math.cos(f.a)*f.v+tilt*1.5)*dt*S;f.y+=Math.sin(f.a)*f.v*dt*S;
+    f.x=clamp(f.x,1,W-2);f.y=clamp(f.y,1,H-2);
+   }
+   for(let i=0;i<V.length;i++)for(let j=i+1;j<V.length;j++){
+    const a=V[i],b=V[j];if(a.fade<0.6||b.fade<0.6)continue;
+    let hit=false;
+    for(const ca of circles(a)){for(const cb of circles(b)){if(Math.hypot(ca[0]-cb[0],ca[1]-cb[1])<2.1){hit=true;break;}}if(hit)break;}
+    if(hit){
+     collide(a,b,now);
+     const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1;
+     a.x-=dx/d*0.4;a.y-=dy/d*0.4;b.x+=dx/d*0.4;b.y+=dy/d*0.4;
+    }
+   }
+   for(const r of ripples){r.age+=dt*S;r.r+=r.speed*dt*S;}
+   ripples=ripples.filter(r=>r.age<r.life);
+  },
+  draw(pb){
+   const {top,bot,light}=pb;
+   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=(y*W+x)*3,f=(x/W+y/H)/2;
+    const ca=0.88+0.12*Math.sin(x*0.25+t*0.5+Math.sin(y*0.35+t*0.3)*2);
+    const edge=Math.min(x,W-1-x,y*2,(H-1-y)*2)<2?0.75:1;
+    px[i]=lerp(top[0],bot[0],f)*ca*edge;px[i+1]=lerp(top[1],bot[1],f)*ca*edge;px[i+2]=lerp(top[2],bot[2],f)*ca*edge;
+   }
+   for(let z=0;z<7;z++)setPx(Math.floor((z+0.5)*W/7),0,[120,140,150],0.4);
+   for(const [x,y] of lilies){const c=[50*light,140*light,75*light];setPx(x,y,c);setPx(x+1,y,c);setPx(x,y+1,c);setPx(x+1,y+1,c,0.7);}
+   for(const r of ripples){
+    const n=Math.max(8,Math.ceil(2*Math.PI*r.r*1.3)),a=(1-r.age/r.life)*0.8;
+    for(let k=0;k<n;k++){const an=k/n*Math.PI*2;setPx(r.x+Math.cos(an)*r.r,r.y+Math.sin(an)*r.r,r.col.map(v=>v*(0.6+0.4*light)),a);}
+   }
+   for(const fd of foods){const K=KINDS[fd.k],a=Math.min(1,(K.life-fd.age)/4);setPx(fd.x,fd.y,K.color.map(v=>v*(0.7+0.3*light)),a);}
+   for(const f of fish){
+    const dx=Math.cos(f.a),dy=Math.sin(f.a),nx=-dy,ny=dx,br=0.75+0.25*light;
+    for(let i=0;i<f.len;i++){
+     const w=Math.sin(t*6*(f.v/5+0.4)+i*0.9+f.seed)*0.35*(i/f.len);
+     const x=f.x-dx*i+nx*w,y=f.y-dy*i+ny*w;
+     let c=f.tp.colors[f.patch[i%8]].map(v=>v*br);
+     if(i===f.len-1)c=c.map(v=>v*0.75);
+     c=glowCol(c,f.glow);
+     setPx(x,y,c,f.fade*(i===f.len-1?0.7:1));
+     if(i>=1&&i<=f.len-3&&f.len>=5){setPx(x+nx*0.8,y+ny*0.8,c,f.fade*0.85);}
+    }
+   }
+   for(const [x,y,v] of stones)setPx(x,y,[120*v*light,118*v*light,112*v*light]);
+  },
+  status(){
+   return TYPES.map(tp=>{
+    const list=vis().filter(f=>f.tp===tp),hid=fish.filter(f=>f.tp===tp&&f.hidden).length;
+    const avg=list.length?list.reduce((a,f)=>a+f.full,0)/list.length:0;
+    return {name:tp.name,role:tp.role,color:tp.colors[tp.id==='kohaku'?1:0],meta:`${list.length} 條${hid?`（${hid} 條躲起來）`:''}${last[tp.id]?` · 最近 ${last[tp.id]}`:''}`,bar:avg};
+   });
+  },
+ };
+}
+
+// ================= THEME: FIREFLY FOREST =================
+function makeFirefly(){
+ const p={},G=27;
+ const KINDS=[
+  {name:'微光',color:[255,245,200],radius:14,life:7,pull:1},
+  {name:'燈籠',color:[255,170,80],radius:26,life:11,pull:1.3},
+  {name:'花香',color:[255,150,210],radius:18,life:22,pull:0.6},
+ ];
+ const SP=[
+  {id:'green',name:'黃綠',role:'主音・鐘聲',color:[190,255,90],period:2.0,deg:0,syn:'bell',oct:0,start:5},
+  {id:'amber',name:'琥珀',role:'三度・pad',color:[255,205,90],period:3.0,deg:2,syn:'pad',oct:0,start:3},
+  {id:'blue',name:'藍白',role:'五度・高音',color:[150,220,255],period:1.4,deg:4,syn:'bell',oct:12,start:3},
+  {id:'orange',name:'橘紅',role:'低音',color:[255,120,60],period:4.2,deg:0,syn:'sub',oct:-12,start:2},
+ ];
+ const trunks=[[6,2],[21,1],[46,2],[58,1]];
+ const canopy=Array.from({length:W},(_,x)=>{const g=Math.sin(x*0.21+0.5)>0.55;return g?1+Math.round(Math.random()):4+Math.round(2*Math.sin(x*0.3)+1.5*Math.sin(x*0.13+1));});
+ const stars=Array.from({length:14},()=>[Math.floor(rand(0,W)),Math.floor(rand(1,8)),Math.random()*9]).filter(([x,y])=>y>canopy[x]);
+ const blades=Array.from({length:W},()=>Math.random()<0.35);
+ let flies,lights,pending,pendT,last,quietT,spawnAcc,restT,chordCool,maxGroup,noiseT;
+ function makeFly(sp,x,y){return {sp,x:x??rand(3,W-3),y:y??rand(6,G-3),vx:0,vy:0,phi:Math.random(),jit:Math.random(),flash:0,fired:false,seed:Math.random()*Math.PI*2,fade:0.01,rest:false,wt:null,wtT:0};}
+ function fire(f,queue){if(f.fired||f.rest)return;f.fired=true;f.phi=0;f.flash=1;pending.push(f);if(!pendT)pendT=t;queue.push(f);}
+ function cascade(queue){
+  while(queue.length){
+   const f=queue.pop();
+   for(const o of flies){
+    if(o.fired||o.rest||o===f)continue;
+    const d=Math.hypot(o.x-f.x,o.y-f.y);
+    if(d<p.couple){o.phi+=0.14*(1-d/p.couple)+0.04;if(o.phi>=1)fire(o,queue);}
+   }
+  }
+ }
+ function processPending(){
+  const n=pending.length,par=pending.map((_,i)=>i);
+  const find=i=>par[i]===i?i:(par[i]=find(par[i]));
+  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)if(Math.hypot(pending[i].x-pending[j].x,pending[i].y-pending[j].y)<p.couple)par[find(i)]=find(j);
+  const groups={};pending.forEach((f,i)=>{(groups[find(i)]=groups[find(i)]||[]).push(f);});
+  for(const g of Object.values(groups)){
+   maxGroup=Math.max(maxGroup,g.length);
+   if(g.length===1){if(Math.random()<0.3)playBlip(g[0].sp.deg,g[0].sp.oct+12,0.35);continue;}
+   if(g.length===2){playBlip(g[0].sp.deg,g[0].sp.oct+12,0.55);playBlip(g[1].sp.deg,g[1].sp.oct+12,0.55,0.03);continue;}
+   if(chordCool>0){playBlip(g[0].sp.deg,12,0.5);continue;}
+   chordCool=0.25;
+   const cnt={};g.forEach(f=>{cnt[f.sp.id]=(cnt[f.sp.id]||0)+1;});
+   const names=[];
+   for(const sp of SP){if(!cnt[sp.id])continue;const nm=playNote(sp.syn,sp.deg,sp.oct,Math.min(1,0.3+0.12*cnt[sp.id]),null,false);if(nm){names.push(nm);last[sp.id]=nm;}}
+   if(g.length>=6)playBlip(6,24,0.8,0.08);
+   if(names.length)last.chord=names.join('・');
+  }
+  pending=[];pendT=0;
+ }
+ return {
+  id:'firefly',name:'螢火蟲森林',
+  sub:'夜晚的森林。點一個位置放一盞光，附近的螢火蟲會被吸引過來。靠近的螢火蟲會慢慢同步閃爍，一起閃時發出和聲；聚得越多、種類越多，和聲越豐富。',
+  dropLabel:'放一盞光（隨機位置）',kindLabel:'光',tiltLabel:'傾斜・風',shakeLabels:['驚動','一起閃'],statusTitle:'螢火蟲',
+  kinds:KINDS,
+  phases:[
+   {name:'黃昏',mode:'A Aeolian',root:9,iv:[0,2,3,5,7,8,10],top:[60,45,80],bot:[20,18,30],light:0.5},
+   {name:'入夜',mode:'D Dorian',root:2,iv:[0,2,3,5,7,9,10],top:[18,22,45],bot:[5,7,15],light:0.35},
+   {name:'深夜',mode:'F Lydian',root:5,iv:[0,2,4,6,7,9,11],top:[8,10,25],bot:[2,3,8],light:0.25},
+   {name:'黎明',mode:'C Ionian',root:0,iv:[0,2,4,5,7,9,11],top:[70,80,110],bot:[25,28,40],light:0.6},
+  ],
+  drone:{tone:0.04,noise:0.008,freq:1400},
+  params:[
+   {k:'couple',l:'同步距離',min:3,max:14,st:1,def:7,fmt:v=>v+' 格'},
+   {k:'maxFlies',l:'數量上限',min:6,max:40,st:1,def:24,fmt:v=>v+' 隻'},
+   {k:'calmSec',l:'休息時間',min:15,max:200,st:5,def:40,fmt:v=>v+'s'},
+  ],
+  p,
+  help:`<li><b>點畫面</b>：在那個位置放一盞光，附近的螢火蟲會被吸引過來，圍著它飛。<b>放一盞光按鈕</b>：隨機位置。</li>
+   <li><b>三種光</b>：<b>微光</b>＝範圍小、很快熄滅；<b>燈籠</b>＝範圍大、吸引力強；<b>花香</b>＝吸引力弱，但留得最久。</li>
+   <li><b>閃爍頻率</b>：黃綠每 2 秒、琥珀每 3 秒、藍白每 1.4 秒、橘紅每 4.2 秒閃一次。</li>
+   <li><b>同步</b>：一隻螢火蟲閃的時候，會讓「同步距離」內的鄰居提早一點閃。靠得夠近、待得夠久，就會慢慢變成一起閃。</li>
+   <li><b>聲音</b>：每種螢火蟲有自己的音：黃綠＝主音、琥珀＝三度、藍白＝高八度的五度、橘紅＝低音。單獨閃只有很輕的聲音；兩隻一起閃是兩個輕輕的高音；三隻以上一起閃，就把群裡每一種的音用各自的音色發出來，變成和弦。一群超過 6 隻，會再多一個高音點綴。</li>
+   <li><b>變多</b>：有光的時候，草叢裡會飛出新的螢火蟲。<b>變少</b>：太久沒有光（「休息時間」），螢火蟲會一隻一隻熄燈休息，最少留 6 隻。</li>
+   <li><b>傾斜</b>：起風，螢火蟲往一邊飄。<b>驚動</b>：大家四散、節奏被打亂。<b>一起閃</b>：所有螢火蟲同時閃一次，發出一個大和弦。</li>
+   <li><b>時段</b>：黃昏 A Aeolian → 入夜 D Dorian → 深夜 F Lydian → 黎明 C Ionian。黎明時螢火蟲會變暗。</li>`,
+  init(){
+   flies=[];lights=[];pending=[];pendT=0;last={};quietT=0;spawnAcc=0;restT=0;chordCool=0;maxGroup=0;noiseT=0;
+   SP.forEach(sp=>{for(let i=0;i<sp.start;i++)flies.push(makeFly(sp));});
+  },
+  popText(){return `螢火蟲 ${flies.filter(f=>!f.rest).length}／${p.maxFlies}`;},
+  drop(x,k,y){const K=KINDS[k];lights.push({x,y:clamp(y??rand(6,G-4),3,G-2),k,age:0,life:K.life});quietT=0;for(const f of flies)if(f.rest&&f.fade>0.2)f.rest=false;},
+  shake(strong){
+   if(!strong){for(const f of flies){f.phi=Math.random();f.vx=rand(-8,8);f.vy=rand(-5,5);}}
+   else{const q=[];for(const f of flies){f.fired=false;}for(const f of flies)if(!f.rest)fire(f,q);quietT=0;}
+  },
+  step(dt){
+   const S=C.speed;
+   quietT+=dt;chordCool-=dt;
+   for(const L of lights)L.age+=dt;
+   lights=lights.filter(L=>L.age<L.life);
+   if(lights.length){
+    spawnAcc+=dt*0.35*S;
+    if(spawnAcc>=1&&flies.filter(f=>!f.rest).length<p.maxFlies){
+     spawnAcc=0;const L=lights[lights.length-1];
+     const w=[5,3,3,2],tot=14;let r=Math.random()*tot,sp=SP[0];for(let i=0;i<4;i++){r-=w[i];if(r<0){sp=SP[i];break;}}
+     flies.push(makeFly(sp,clamp(L.x+rand(-8,8),2,W-3),G-1));
+    }
+   }
+   if(quietT>p.calmSec){restT-=dt;const act=flies.filter(f=>!f.rest);if(restT<0&&act.length>6){restT=3;act[0].rest=true;}}
+   for(const f of flies){
+    f.fired=false;
+    f.fade=clamp(f.fade+(f.rest?-dt/3:dt/1.5),0,1);
+    f.flash=Math.max(0,f.flash-dt*2.6);
+    let L=null,bd=1e9;
+    for(const l of lights){const d=Math.hypot(l.x-f.x,l.y-f.y);if(d<KINDS[l.k].radius&&d<bd){bd=d;L=l;}}
+    let tx,ty,sp=2.2;
+    if(f.rest){tx=f.x;ty=G-1;sp=2;}
+    else if(L){const K=KINDS[L.k],orb=2+((f.seed*3)%3);tx=L.x+Math.cos(f.seed+t*0.5)*orb*1.6;ty=L.y+Math.sin(f.seed+t*0.5)*orb;sp=3.5*K.pull;}
+    else{f.wtT-=dt;if(!f.wt||f.wtT<0||Math.hypot(f.wt[0]-f.x,f.wt[1]-f.y)<1.5){f.wt=[rand(3,W-3),rand(5,G-3)];f.wtT=rand(3,8);}tx=f.wt[0];ty=f.wt[1];
+     for(const o of flies){if(o===f||o.rest)continue;const dd=Math.hypot(o.x-f.x,o.y-f.y);if(dd<6&&dd>0.01){tx+=(f.x-o.x)/dd*4;ty+=(f.y-o.y)/dd*3;}}}
+    const dx=tx-f.x,dy=ty-f.y,d=Math.hypot(dx,dy)||1;
+    f.vx+=(dx/d*sp+Math.sin(t*1.7+f.seed)*0.8-f.vx)*Math.min(1,dt*1.5);
+    f.vy+=(dy/d*sp+Math.cos(t*1.3+f.seed*2)*0.6-f.vy)*Math.min(1,dt*1.5);
+    f.x=clamp(f.x+(f.vx+tilt*2)*dt*S,1,W-2);f.y=clamp(f.y+f.vy*dt*S,2,G-1);
+   }
+   flies=flies.filter(f=>!(f.rest&&f.fade<=0));
+   const q=[];
+   for(const f of flies){if(f.rest)continue;f.phi+=dt*S/(f.sp.period*(0.92+0.16*f.jit));if(f.phi>=1)fire(f,q);}
+   cascade(q);
+   if(pendT&&t-pendT>0.12)processPending();
+   noiseT-=dt;
+   if(noiseT<0){noiseT=0.5;const near=flies.filter(f=>!f.rest&&lights.some(l=>Math.hypot(l.x-f.x,l.y-f.y)<KINDS[l.k].radius)).length;setNoise(0.006+Math.min(1,near/15)*0.015);}
+  },
+  draw(pb){
+   const {top,bot,light}=pb;
+   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=(y*W+x)*3,f=y/(G-1);
+    if(y>=G){const v=light*(0.6+0.3*((x*7+y*3)%5)/5);px[i]=14*v+3;px[i+1]=38*v+5;px[i+2]=22*v+4;continue;}
+    px[i]=lerp(top[0],bot[0],f);px[i+1]=lerp(top[1],bot[1],f);px[i+2]=lerp(top[2],bot[2],f);
+   }
+   if(light<0.55)for(const [x,y,s] of stars)setPx(x,y,[200,210,235],0.25+0.25*Math.sin(t*1.5+s));
+   const sil=[8+12*light,14+20*light,12+16*light];
+   for(let x=0;x<W;x++)for(let y=0;y<canopy[x];y++)setPx(x,y,sil);
+   for(const [x,w] of trunks)for(let y=0;y<G;y++)for(let k=0;k<w;k++)setPx(x+k,y,sil.map(v=>v*0.9));
+   for(let x=0;x<W;x++)if(blades[x])setPx(x,G-1,[20*light+4,55*light+6,30*light+5]);
+   for(const L of lights){
+    const K=KINDS[L.k],a=Math.min(1,L.age/0.5,(L.life-L.age)/2),pul=0.75+0.25*Math.sin(t*3);
+    setPx(L.x,L.y,K.color,a*pul);
+    for(const [ox,oy] of [[1,0],[-1,0],[0,1],[0,-1]])setPx(L.x+ox,L.y+oy,K.color,a*0.35*pul);
+    if(L.k===1)setPx(L.x,L.y-1.5,[90,70,50],a*0.8);
+   }
+   const dawn=pb.cur.name==='黎明'?0.6:1;
+   for(const f of flies){
+    const b=(0.12+0.88*f.flash)*f.fade*dawn;
+    setPx(f.x,f.y,f.sp.color,Math.min(1,b+0.05));
+    if(f.flash>0.3){const h=(f.flash-0.3)*0.5*f.fade*dawn;for(const [ox,oy] of [[1,0],[-1,0],[0,1],[0,-1]])setPx(f.x+ox,f.y+oy,f.sp.color,h);}
+   }
+  },
+  status(){
+   return SP.map(sp=>{
+    const list=flies.filter(f=>f.sp===sp&&!f.rest);
+    return {name:sp.name,role:sp.role,color:sp.color,meta:`${list.length} 隻 · 每 ${sp.period} 秒${last[sp.id]?` · 最近 ${last[sp.id]}`:''}`,bar:Math.min(1,list.length/8)};
+   }).concat([{name:'同步',role:'一起閃的最大群',color:[255,250,220],meta:`${maxGroup} 隻${last.chord?` · ${last.chord}`:''}`,bar:Math.min(1,maxGroup/10)}]);
+  },
+ };
+}
+
+// ================= THEME: WIND FOREST =================
+function makeWind(){
+ const p={};
+ const KINDS=[
+  {name:'微風',color:[200,230,240],strength:0.6,whirl:false},
+  {name:'陣風',color:[170,210,240],strength:1.2,whirl:false},
+  {name:'旋風',color:[230,220,180],strength:1.4,whirl:true},
+ ];
+ const SRC={
+  tree:{name:'金色樹冠',role:'沙沙聲・中音鐘聲',color:[220,180,50],syn:'bell',oct:0,rate:0.3},
+  branch:{name:'樹枝',role:'木頭敲擊聲',color:[140,100,70],syn:'tin',oct:0,rate:0.25},
+  bush:{name:'紅色灌木',role:'像吹氣的 pad',color:[190,70,40],syn:'pad',oct:0,rate:0.15},
+  grass:{name:'草地',role:'細碎高音',color:[120,170,100],syn:null,oct:24,rate:0.8},
+ };
+ // deterministic noise so the scene is stable
+ let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+ const hash=(x,y)=>{const h=Math.sin(x*127.1+y*311.7)*43758.5453;return h-Math.floor(h);};
+ const GOLD=[[95,62,20],[150,105,28],[200,150,30],[235,195,60]];
+ const RUST=[[70,22,14],[120,38,20],[165,58,28],[195,85,38]];
+ const LEAFCOL=[[230,190,60],[210,150,40],[190,80,35],[240,210,90]];
+ const farTrunks=[3,9,20,27,31,38,51,57,61].map(x=>({x,top:Math.floor(3+rnd()*4)}));
+ const midTrunks=[[24,2],[34,1],[53,2]];
+ const mainTrunks=[[13,3],[43,4]];
+ const leafHome=[],leafCol=[];
+ [[8,5,9,6],[19,9,7,5],[30,3,9,4],[42,8,8,6],[53,4,10,5],[61,10,5,4],[26,12,4,3],[3,11,4,3]].forEach(([cx,cy,rx,ry])=>{
+  for(let y=Math.max(0,cy-ry);y<=cy+ry;y++)for(let x=cx-rx;x<=cx+rx;x++){
+   const d=((x-cx)/rx)**2+((y-cy)/ry)**2,n=hash(x,y);
+   if(x<0||x>=W)continue;
+   if(d<1&&n>0.18+d*0.35&&!leafHome.some(([a,b])=>a===x&&b===y)){
+    leafHome.push([x,y]);
+    const lightSide=(x-cx)/rx*0.6-(y-cy)/ry*1.1+n*0.9-0.2;
+    leafCol.push(GOLD[lightSide>1.0?3:lightSide>0.25?2:lightSide>-0.55?1:0]);
+   }
+  }
+ });
+ const bushCells=[];
+ [[6,27,9,5,0],[57,28,9,4,1]].forEach(([cx,cy,rx,ry,id])=>{
+  for(let y=cy-ry;y<H;y++)for(let x=cx-rx;x<=cx+rx;x++){
+   if(x<0||x>=W||y<0)continue;
+   const d=((x-cx)/rx)**2+((y-cy)/ry)**2,n=hash(x+50,y);
+   if(d<1&&n>0.12+d*0.3){const ls=(x-cx)/rx*-0.4-(y-cy)/ry+n*0.7;bushCells.push({x,y,id,c:RUST[ls>1?3:ls>0.2?2:ls>-0.6?1:0]});}
+  }
+ });
+const floorSpecks=Array.from({length:110},()=>{const y=Math.floor(20+rnd()*11);return {x:Math.floor(rnd()*W),y,c:LEAFCOL[Math.floor(rnd()*4)],a:0.35+rnd()*0.5};});
+ const grassTufts=Array.from({length:18},()=>({x:Math.floor(18+rnd()*28),y:Math.floor(22+rnd()*7)}));
+ const branches=[{x:24,e:Math.random()},{x:34,e:Math.random()},{x:53,e:Math.random()}];
+ const bushes=[{x:6,e:Math.random()},{x:57,e:Math.random()}];
+ let alive,falling,ground,gusts,streaks,last,treeE,grassE,budget,autoT,regrowT,noiseT,wind;
+ function baseWind(){return p.natural*(0.35+0.25*Math.sin(t*0.07)+0.15*Math.sin(t*0.19+1))*(Math.sin(t*0.03)>-0.3?1:-1);}
+ function localWind(x){
+  let w=wind;
+  for(const g of gusts){
+   if(g.whirl){if(Math.abs(x-g.x)<7)w+=g.strength*(1-g.age/g.life)*(Math.sin(t*6)>0?1:-1);}
+   else w+=g.strength*g.dir*Math.exp(-(((x-g.front)/g.width)**2));
+  }
+  return w;
+ }
+ function sound(kind,x,v){
+  if(budget<1)return;budget--;
+  const S=SRC[kind];
+  if(kind==='grass'){playBlip([0,2,4,7][Math.floor(Math.random()*4)],24,0.5*v+0.2);return;}
+  const n=playNote(S.syn,zone(x),S.oct,v,null,false);if(n)last[kind]=n;
+ }
+ function detach(i,lw){
+  alive[i]=false;const [x,y]=leafHome[i];
+  falling.push({x,y,vx:lw*6,vy:rand(0.5,1.5),col:LEAFCOL[Math.floor(Math.random()*LEAFCOL.length)],s:Math.random()*9,land:rand(21,31)});
+  if(budget>=1){budget--;playBlip(zone(x),12,0.5);last.leaf=noteName(degMidi(zone(x),12));}
+ }
+ function addGust(dir,strength,x,whirl){
+  if(whirl)gusts.push({whirl:true,x,strength,age:0,life:4});
+  else gusts.push({whirl:false,dir,strength,front:dir>0?-12:W+12,width:9,age:0});
+ }
+ return {
+  id:'wind',name:'風之森林',
+  sub:'秋天的森林。風吹過金色樹冠會沙沙作響，樹枝互相敲擊，紅色灌木像被吹響的笛子。風越強，聲音越密。不操作也會有自然的風，適合靜靜放著。',
+  dropLabel:'吹一陣風（隨機方向）',kindLabel:'風',tiltLabel:'傾斜・風向與風力',shakeLabels:['搖樹','狂風'],statusTitle:'會被風吹響的東西',
+  kinds:KINDS,
+  phases:[
+   {name:'晨霧',mode:'C Ionian',root:0,iv:[0,2,4,5,7,9,11],top:[40,62,48],bot:[86,116,88],light:0.9,beam:1,tint:[1,1,1]},
+   {name:'午後',mode:'G Mixolydian',root:7,iv:[0,2,4,5,7,9,10],top:[52,66,42],bot:[104,118,74],light:1,beam:0.75,tint:[1.05,1,0.9]},
+   {name:'黃昏',mode:'A Aeolian',root:9,iv:[0,2,3,5,7,8,10],top:[64,46,36],bot:[128,86,56],light:0.8,beam:0.6,tint:[1.12,0.85,0.7]},
+   {name:'夜晚',mode:'D Dorian',root:2,iv:[0,2,3,5,7,9,10],top:[12,18,24],bot:[26,36,42],light:0.45,beam:0,tint:[0.55,0.6,0.8]},
+  ],
+  drone:{tone:0.04,noise:0.01,freq:2200},
+  params:[
+   {k:'natural',l:'自然風',min:0,max:1.5,st:0.05,def:0.6,fmt:v=>Math.round(v*100)+'%'},
+   {k:'density',l:'聲音密度',min:0.3,max:3,st:0.1,def:1,fmt:v=>'×'+(+v).toFixed(1)},
+   {k:'fall',l:'落葉量',min:0,max:3,st:0.1,def:1,fmt:v=>'×'+(+v).toFixed(1)},
+   {k:'regrow',l:'長葉速度',min:0.3,max:8,st:0.1,def:1.5,fmt:v=>(+v).toFixed(1)+'s/片'},
+  ],
+  p,
+  help:`<li><b>被動式</b>：不操作也會一直有自然的風，強弱和方向會慢慢變化，偶爾還有自己吹來的陣風。可以用「自然風」調整。</li>
+   <li><b>傾斜</b>：主要的操作方式。往哪邊傾，風就往哪邊吹；傾得越多，風越強。</li>
+   <li><b>點畫面</b>：從那一側吹來一陣風（點左半邊，風往右吹）。陣風會從畫面一端掃到另一端，經過的植物依序發聲，像一段琶音。<b>微風</b>弱、<b>陣風</b>強、<b>旋風</b>停在原地打轉。</li>
+   <li><b>不同植物不同聲音</b>：金色樹冠＝沙沙聲加中音鐘聲；樹枝＝木頭敲擊聲；紅色灌木＝像被吹響的笛子，是長長的 pad；草地＝細碎的高音。植物所在的左右位置決定音高。</li>
+   <li><b>風越強，聲音越密</b>：每株植物被風吹時會累積能量，滿了就發一聲，風力的平方決定累積速度。背景的沙沙聲也會跟著風變大。</li>
+   <li><b>落葉</b>：風夠強時樹葉會被吹落，脫落的瞬間發出一聲短促的高音，落地再輕輕一聲。樹葉會慢慢長回來（「長葉速度」），一直颳大風，樹冠會越來越稀疏，沙沙聲也會變少。</li>
+   <li><b>搖樹</b>：抖落一些樹葉。<b>狂風</b>：一陣很強的風掃過整片森林。</li>
+   <li><b>時段</b>：晨霧 C Ionian → 午後 G Mixolydian → 黃昏 A Aeolian → 夜晚 D Dorian。晨霧時林間的光束最明顯。</li>`,
+  init(){
+   alive=leafHome.map(()=>true);falling=[];ground=[];gusts=[];streaks=[];last={};treeE=Math.random();grassE=Math.random();budget=2;autoT=rand(8,16);regrowT=0;noiseT=0;wind=0;
+  },
+  popText(){const w=wind;return `風力 ${Math.abs(w).toFixed(1)} ${Math.abs(w)<0.08?'・':(w>0?'→':'←')}`;},
+  drop(x,k){const K=KINDS[k];addGust(x<W/2?1:-1,K.strength,x,K.whirl);},
+  shake(strong){
+   if(!strong){let n=0;for(let i=0;i<alive.length&&n<7;i++){const j=Math.floor(Math.random()*alive.length);if(alive[j]){detach(j,rand(-0.5,0.5));n++;}}}
+   else addGust(Math.random()<.5?1:-1,2,0,false);
+  },
+  step(dt){
+   const S=C.speed;
+   budget=Math.min(4,budget+dt*4);
+   wind+=((baseWind()+tilt*1.2)-wind)*Math.min(1,dt*0.8);
+   autoT-=dt;
+   if(autoT<0){autoT=rand(15,35);if(p.natural>0)addGust(Math.random()<.5?1:-1,rand(0.5,0.9)*p.natural,0,false);}
+   for(const g of gusts){g.age+=dt*S;if(!g.whirl)g.front+=g.dir*22*dt*S;}
+   gusts=gusts.filter(g=>g.whirl?g.age<g.life:(g.front>-20&&g.front<W+20));
+   const D=p.density*dt*S;
+   const tw=localWind(30),ta=alive.filter(a=>a).length/alive.length;
+   treeE+=tw*tw*SRC.tree.rate*D*(0.3+0.7*ta);
+   if(treeE>=1){treeE=rand(0,0.3);sound('tree',leafHome[Math.floor(Math.random()*leafHome.length)][0],Math.min(1,0.3+0.3*Math.abs(tw)));}
+   for(const b of branches){const w=localWind(b.x);b.w=w;b.e+=w*w*SRC.branch.rate*D;if(b.e>=1){b.e=rand(0,0.3);sound('branch',b.x,Math.min(1,0.3+0.35*Math.abs(w)));}}
+   for(const b of bushes){const w=localWind(b.x);b.w=w;b.e+=w*w*SRC.bush.rate*D*2;if(b.e>=1){b.e=rand(0,0.3);sound('bush',b.x,Math.min(0.9,0.3+0.3*Math.abs(w)));}}
+   const gw=localWind(32);grassE+=gw*gw*SRC.grass.rate*D;
+   if(grassE>=1){grassE=rand(0,0.3);sound('grass',rand(0,W),Math.min(1,0.2+0.3*Math.abs(gw)));}
+   for(let i=0;i<leafHome.length;i++){
+    if(!alive[i])continue;const lw=localWind(leafHome[i][0]);
+    if(Math.random()<0.006*lw*lw*lw*lw*p.fall*dt*S*Math.abs(lw))detach(i,lw);
+   }
+   regrowT-=dt;
+   if(regrowT<0){regrowT=p.regrow;const dead=[];alive.forEach((a,i)=>{if(!a)dead.push(i);});if(dead.length)alive[dead[Math.floor(Math.random()*dead.length)]]=true;}
+   const keep=[];
+   for(const l of falling){
+    const lw=localWind(l.x);
+    l.vx+=(lw*8-l.vx)*Math.min(1,dt*1.5);
+    l.x+=(l.vx+Math.sin(t*4+l.s)*1.5)*dt*S;l.y+=(l.vy+Math.sin(t*3+l.s)*0.6)*dt*S;
+    if(l.y>=l.land){if(l.x>=0&&l.x<W){ground.push({x:l.x,y:l.land,col:l.col,age:0});if(Math.random()<0.3&&budget>=1){budget--;playBlip(zone(l.x),24,0.25);}}continue;}
+    if(l.x<-3||l.x>W+3)continue;
+    keep.push(l);
+   }
+   falling=keep;
+   for(const g of ground)g.age+=dt;
+   ground=ground.filter(g=>g.age<30).slice(-60);
+   const aw=Math.abs(wind);
+   if(Math.random()<aw*4*dt)streaks.push({x:wind>0?-3:W+2,y:rand(8,24),len:Math.floor(rand(2,4))});
+   for(const g of gusts)if(!g.whirl&&Math.random()<dt*6)streaks.push({x:g.front,y:rand(8,24),len:3,g:g.dir});
+   for(const st of streaks)st.x+=(st.g?st.g*30:wind*25)*dt*S;
+   streaks=streaks.filter(st=>st.x>-6&&st.x<W+6).slice(-30);
+   noiseT-=dt;
+   if(noiseT<0){noiseT=0.25;setNoise(0.004+Math.min(1,tw*tw)*0.045*(0.3+0.7*ta));}
+  },
+  draw(pb){
+   const {top,bot,light,cur}=pb,tn=cur.tint,bm=cur.beam;
+   const T=c=>[c[0]*tn[0]*light,c[1]*tn[1]*light,c[2]*tn[2]*light];
+   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=(y*W+x)*3;let r,g,b;
+    if(y<20){const f=y<14?y/14:1-(y-14)/12;r=lerp(top[0],bot[0],f);g=lerp(top[1],bot[1],f);b=lerp(top[2],bot[2],f);}
+    else{const f=(y-20)/11,d=hash(x,y)*0.12;r=lerp(bot[0]*0.62,top[0]*0.5,f)*(1-d);g=lerp(bot[1]*0.68,top[1]*0.55,f)*(1-d);b=lerp(bot[2]*0.56,top[2]*0.45,f)*(1-d);}
+    px[i]=r;px[i+1]=g;px[i+2]=b;
+   }
+   for(let y=20;y<H;y++)for(let x=0;x<W;x++){const d=((x-32)/20)**2+((y-26)/5)**2;if(d<1)setPx(x,y,[bot[0]*0.95,bot[1]*1.05,bot[2]*0.85],0.35*(1-d));}
+   for(const tr of farTrunks)for(let y=tr.top;y<23;y++)setPx(tr.x,y,[top[0]*0.8,top[1]*0.92,top[2]*0.88],0.8);
+   for(let y=0;y<7;y++)for(let x=0;x<W;x++)if(hash(x+200,y)>0.25+y*0.1)setPx(x,y,T([48,40,22]),0.9);
+   if(bm>0){
+    for(let y=3;y<H;y++)for(let x=0;x<W;x++){
+     const u=((x+y*0.8-t*0.5)%19+19)%19;
+     if(u<5){const fade=Math.min(1,(y-3)/6)*Math.max(0,1-(y-24)/8);const k=(u<1||u>4?0.45:1)*bm*fade*(0.2+0.05*Math.sin(t*0.8+y*0.2));setPx(x,y,[205,230,170],k);}
+    }
+   }
+   for(const [x,w] of midTrunks)for(let y=0;y<25;y++)for(let k=0;k<w;k++)setPx(x+k,y,T([62,52,44].map(v=>v*(0.9+0.2*hash(x+k,y)))),0.9);
+   for(const [x,w] of mainTrunks)for(let y=0;y<29;y++)for(let k=0;k<w;k++){
+    const edge=k===w-1?1.6:k===0?0.7:1,n=0.85+0.3*hash(x+k,y);
+    setPx(x+k,y,T([62*edge*n,44*edge*n,32*edge*n]));
+   }
+   for(const s of floorSpecks)setPx(s.x,s.y,T(s.c),s.a);
+   const gw=localWind(32);
+   for(const g of grassTufts){const lean=Math.abs(gw)>0.45?Math.sign(gw):0;setPx(g.x,g.y,T([110,150,90]),0.8);setPx(g.x+lean,g.y-1,T([140,175,110]),0.7);}
+   for(const g of ground)setPx(g.x,g.y,T(g.col),Math.min(1,(30-g.age)/5));
+   for(const st of streaks)for(let k=0;k<st.len;k++)setPx(st.x-k*Math.sign(st.g||wind||1),st.y,[235,240,220],0.16);
+   leafHome.forEach(([x,y],i)=>{
+    if(!alive[i])return;
+    const lw=localWind(x),sway=(lw*1.1+Math.sin(t*2.2+y*0.5+x*0.2)*0.35*Math.abs(lw))*((14-y)/12);
+    const c=leafCol[i],sh=Math.sin(t*3+x*0.7+y)*0.08*Math.abs(lw);
+    setPx(x+sway,y,T(c.map(v=>v*(1+sh))));
+   });
+   for(const b of bushCells){
+    const w=localWind(b.x),sw=(w*0.6+Math.sin(t*2.5+b.x*0.4)*0.25*Math.abs(w))*Math.max(0,(31-b.y)/8);
+    setPx(b.x+sw,b.y,T(b.c));
+   }
+   for(let x=0;x<W;x++){const dk=x<10||x>54?2:0;for(let y=H-1-dk;y<H;y++)if(hash(x,y+9)>0.4)setPx(x,y,[18,12,10],0.85);}
+   for(const l of falling)setPx(l.x,l.y,T(l.col.map(v=>v*1.1)));
+   for(const g of gusts)if(g.whirl){const a=1-g.age/g.life;for(let k=0;k<6;k++){const an=t*5+k;setPx(g.x+Math.cos(an)*3,26-k*1.8+Math.sin(an)*0.8,LEAFCOL[k%4],a*0.8);}}
+  },
+  status(){
+   const L=k=>last[k]?` · 最近 ${last[k]}`:'',ta=alive.filter(a=>a).length,aw=Math.abs(wind);
+   return [
+    {name:'風',role:'方向與強度',color:[200,230,245],meta:`${aw.toFixed(2)} ${aw<0.08?'無風':(wind>0?'往右吹':'往左吹')}${gusts.length?` · 陣風 ${gusts.length}`:''}`,bar:Math.min(1,aw/1.5)},
+    {name:SRC.tree.name,role:SRC.tree.role,color:SRC.tree.color,meta:`樹葉 ${ta}／${alive.length}${L('tree')}`,bar:ta/alive.length},
+    {name:SRC.branch.name,role:SRC.branch.role,color:SRC.branch.color,meta:`${branches.length} 處${L('branch')}`,bar:Math.min(1,Math.abs(localWind(34))/1.5)},
+    {name:SRC.bush.name,role:SRC.bush.role,color:SRC.bush.color,meta:`${bushes.length} 叢${L('bush')}`,bar:Math.min(1,Math.abs(localWind(57))/1.5)},
+    {name:'落葉',role:'脫落與落地的短音',color:[230,160,60],meta:`飄落中 ${falling.length} 片${L('leaf')}`,bar:Math.min(1,falling.length/10)},
+   ];
+  },
+ };
+}
+
+// ================= THEME: SNOWFALL =================
+function makeSnow(){
+ const p={},BASE=25;
+ const KINDS=[
+  {name:'人',color:[150,70,70],step:2,syn:'thump',oct:-12},
+  {name:'兔子',color:[200,185,170],step:3,syn:'hop',oct:0},
+  {name:'小鳥',color:[110,80,60],step:1,syn:'blip',oct:24},
+ ];
+ const densName=v=>v<0.04?'停':v<0.3?'小雪':v<0.65?'中雪':'大雪';
+ const SIZES=[
+  {name:'細雪',prob:0.55,speed:2.6,oct:24,degs:[4,6],v:0.3,chance:0.07,syn:'blip'},
+  {name:'雪片',prob:0.35,speed:3.8,oct:24,degs:[0,2],v:0.45,chance:0.1,syn:'blip'},
+  {name:'大雪花',prob:0.1,speed:5,oct:12,degs:[0],v:0.4,chance:0.22,syn:'bell'},
+ ];
+ let seed=11;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+ const hash=(x,y)=>{const h=Math.sin(x*127.1+y*311.7)*43758.5453;return h-Math.floor(h);};
+ const hill=Array.from({length:W},(_,x)=>Math.round(17+1.6*Math.sin(x*0.11+0.7)+1.2*Math.sin(x*0.27+2)));
+ const knoll=x=>x>=44?Math.round(BASE-1-Math.max(0,8-((x-55)**2)/8)):99;
+ const pines=[{x:8,base:BASE+1,h:15},{x:19,base:BASE+1,h:12},{x:37,base:BASE,h:14},{x:29,base:20,h:5,far:true},{x:33,base:20,h:4,far:true},{x:62,base:19,h:5,far:true}];
+ const fence=[1,5,9,13,17];
+ const stars=Array.from({length:18},()=>[Math.floor(rnd()*W),Math.floor(rnd()*12),rnd()*9]);
+ let flakes,prints,depth,last,budget,noiseT,gust,clumps,walker,shedT;
+ function groundY(x){return Math.min(knoll(Math.round(x)),BASE-Math.round(depth*2));}
+ function spawnFlake(){
+  let r=Math.random(),sz=0;for(let i=0;i<3;i++){r-=SIZES[i].prob;if(r<0){sz=i;break;}}
+  flakes.push({x:rand(-6,W+6),y:-1,sz,s:Math.random()*9});
+ }
+ function land(f){
+  const S=SIZES[f.sz],soft=1-depth*0.6;
+  if(Math.random()<S.chance*soft&&budget>=1){
+   budget--;
+   const deg=S.degs[Math.floor(Math.random()*S.degs.length)]+(zone(f.x)>3?7:0);
+   if(S.syn==='bell'){const n=playNote('bell',deg,S.oct,S.v*soft,null,false);if(n)last.flake=n;}
+   else{playBlip(deg,S.oct,S.v*soft);last.flake=noteName(degMidi(deg,S.oct));}
+  }
+ }
+ return {
+  id:'snow',name:'雪地',
+  sub:'下著雪的夜晚。雪花落地時有細微的鈴聲，不同大小的雪花音高不同。在雪地上留下腳印會有低沉柔和的聲音。積雪越厚，整個環境的聲音就越悶、越安靜。',
+  dropLabel:'走一步',kindLabel:'足跡',tiltLabel:'傾斜・方向與風',shakeLabels:['搖樹','抖落積雪'],statusTitle:'雪地',
+  knob:{label:'旋鈕・降雪',def:0.3,fmt:v=>densName(v)},knobVal:0.3,
+  kinds:KINDS,
+  phases:[
+   {name:'黃昏',mode:'A Aeolian',root:9,iv:[0,2,3,5,7,8,10],top:[98,108,170],bot:[150,158,208],light:0.85},
+   {name:'夜晚',mode:'D Dorian',root:2,iv:[0,2,3,5,7,9,10],top:[86,110,176],bot:[128,148,206],light:0.8},
+   {name:'深夜',mode:'F Lydian',root:5,iv:[0,2,4,6,7,9,11],top:[38,52,100],bot:[66,86,140],light:0.5},
+   {name:'清晨',mode:'C Ionian',root:0,iv:[0,2,4,5,7,9,11],top:[150,172,212],bot:[205,214,236],light:1},
+  ],
+  drone:{tone:0.03,noise:0.006,freq:500},
+  params:[
+   {k:'accum',l:'積雪速度',min:0.2,max:4,st:0.1,def:1,fmt:v=>'×'+(+v).toFixed(1)},
+   {k:'chime',l:'鈴聲多寡',min:0,max:3,st:0.1,def:1,fmt:v=>'×'+(+v).toFixed(1)},
+   {k:'cover',l:'腳印被蓋住',min:5,max:120,st:5,def:30,fmt:v=>v+'s'},
+  ],
+  p,
+  help:`<li><b>旋鈕（頂部橘色旋鈕）</b>：連續調整降雪的密度，往右轉雪越下越大，轉到最左就停。網頁上用「旋鈕・降雪」滑桿模擬。</li>
+   <li><b>走一步（投放鍵）</b>：雪地上的角色往前走一步，留下一串左右交替的足跡，每一步發出一個聲音，左右位置決定音高。連續按就是一段腳步旋律。走到邊緣會自動轉身。<b>點雪地</b>：角色朝你點的方向走一步。</li>
+   <li><b>換足跡（切換鍵）</b>：<b>人</b>＝低沉柔和的腳步聲、步伐中等；<b>兔子</b>＝兩下輕跳、步伐最大；<b>小鳥</b>＝細小的高音、一小步一小步。</li>
+   <li><b>雪花落地</b>：只有少數雪花會發出細微的鈴聲，大部分是安靜的。<b>細雪</b>＝最高、最輕；<b>雪片</b>＝高音；<b>大雪花</b>＝低一點的鐘聲。</li>
+   <li><b>積雪</b>：下得越久，積雪越厚，地面和樹上的雪都會變厚，腳印也會慢慢被新雪蓋住（「腳印被蓋住」）。積雪越厚，所有聲音都會被悶住、變得更柔和，鈴聲也更少。雪停之後，積雪會非常緩慢地融化。</li>
+   <li><b>傾斜</b>：角色往傾斜的方向走，雪也往那邊飄。<b>搖樹</b>：樹上的積雪掉下來。<b>抖落積雪</b>：積雪一下子變薄，原本被悶住的聲音瞬間變清楚。</li>
+   <li>這是一個留白很多的主題：大部分時間只有很輕的環境聲。</li>
+   <li><b>時段</b>：黃昏 A Aeolian → 夜晚 D Dorian → 深夜 F Lydian → 清晨 C Ionian。深夜時小屋的窗戶會亮著燈。</li>`,
+  init(){flakes=[];prints=[];depth=0.05;last={};budget=1;noiseT=0;gust=0;clumps=[];shedT=0;walker={x:30,dir:1,side:1,bob:0};for(let i=0;i<40;i++){spawnFlake();flakes[flakes.length-1].y=rand(0,BASE);}},
+  popText(){return `積雪 ${Math.round(depth*100)}%`;},
+  drop(x,k,y){
+   const K=KINDS[k],w=walker;
+   if(y!=null&&Math.abs(x-w.x)>1)w.dir=x>w.x?1:-1;
+   else if(Math.abs(tilt)>0.15)w.dir=Math.sign(tilt);
+   let nx=w.x+w.dir*K.step;
+   if(nx<2||nx>W-3){w.dir=-w.dir;nx=w.x+w.dir*K.step;}
+   w.x=clamp(nx,2,W-3);w.side=-w.side;w.bob=1;w.k=k;
+   const ly=H-3+(w.side>0?0:1);
+   const soft=1-depth*0.4;
+   if(K.syn==='hop'){
+    prints.push({x:w.x,y:ly,fill:0,k},{x:w.x+1,y:ly,fill:0,k});
+    const n=playNote('thump',zone(w.x),0,0.3*soft,null,true);if(n)last.foot=n;
+    setTimeout(()=>{if(theme&&theme.id==='snow')playNote('thump',zone(w.x)+2,0,0.22*soft,null,true);},140);
+   }else if(K.syn==='blip'){
+    prints.push({x:w.x,y:ly,fill:0,k,tiny:true});
+    playBlip(zone(w.x),24,0.5*soft);last.foot=noteName(degMidi(zone(w.x),24));
+   }else{
+    prints.push({x:w.x,y:ly,fill:0,k});
+    const n=playNote('thump',zone(w.x),-12,0.55*soft,null,true);if(n)last.foot=n;
+   }
+  },
+  shake(strong){
+   if(!strong){for(const pn of pines){if(pn.far)continue;for(let i=0;i<4;i++)clumps.push({x:pn.x+rand(-3,3),y:pn.base-pn.h+rand(2,pn.h-3),vy:0});}
+    for(let i=0;i<3;i++)playBlip([0,2,4][i],24,0.35,0.1+i*0.15);}
+   else{
+    const before=depth;depth*=0.3;shedT=1.2;
+    for(let i=0;i<14;i++)clumps.push({x:rand(0,W),y:rand(8,BASE-2),vy:-rand(2,6)});
+    playWhoosh(0.6+before*0.6);
+    for(let i=0;i<4;i++)playBlip([0,4,7,11][i],24,0.5,0.2+i*0.12);
+   }
+  },
+  step(dt){
+   const S=C.speed,dens=this.knobVal;
+   budget=Math.min(2,budget+dt*1.2*p.chime);
+   gust*=Math.max(0,1-dt*0.5);shedT=Math.max(0,shedT-dt);walker.bob=Math.max(0,walker.bob-dt*4);
+   const rate=30*Math.pow(dens,1.5);
+   if(Math.random()<rate*dt*S)spawnFlake();
+   if(rate*dt*S>1)for(let i=1;i<rate*dt*S;i++)spawnFlake();
+   const wind=tilt*6+gust*8;
+   const keep=[];
+   for(const f of flakes){
+    const Z=SIZES[f.sz];
+    f.x+=(wind*(0.6+0.2*f.sz)+Math.sin(t*1.5+f.s)*0.6)*dt*S;f.y+=Z.speed*dt*S;
+    if(f.x<-8||f.x>W+8)continue;
+    if(f.y>=groundY(f.x)){land(f);continue;}
+    keep.push(f);
+   }
+   flakes=keep;
+   const K2=rate/30;
+   depth=clamp(depth+(rate>0.5?(K2*0.9+0.1)*p.accum*dt/110:-dt/400),0,1);
+   for(const pr of prints)pr.fill+=(rate>0.5?(K2+0.15)/1.15:0)*dt/p.cover;
+   prints=prints.filter(pr=>pr.fill<1).slice(-40);
+   for(const c of clumps){c.vy+=dt*20;c.y+=c.vy*dt*S;}
+   clumps=clumps.filter(c=>{if(c.y>=groundY(c.x)){if(budget>=1){budget--;playNote('thump',zone(c.x),0,0.25*(1-depth*0.5),null,false);}return false;}return true;});
+   setMuffle(1100+9000*Math.pow(1-depth,2));
+   noiseT-=dt;
+   if(noiseT<0){noiseT=0.4;setNoise((0.003+Math.min(1,rate/30)*0.012)*(1-depth*0.6));}
+  },
+  draw(pb){
+   const {top,bot,light,cur}=pb;
+   const sky=y=>{const f=Math.min(1,y/20);return [lerp(top[0],bot[0],f),lerp(top[1],bot[1],f),lerp(top[2],bot[2],f)];};
+   const L2=0.55+0.45*light;
+   const snowCol=(x,y)=>{const n=hash(x,y),sh=0.86+0.14*n;return [212*sh*L2,224*sh*L2,250*sh*L2];};
+   const shade=(x,y)=>{const n=hash(x,y);return [150*L2*(0.9+0.1*n),168*L2*(0.9+0.1*n),214*L2];};
+   const caps=1+Math.round(depth*1.5);
+   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=(y*W+x)*3;let c=sky(y);
+    if(y>=hill[x]){c=[lerp(c[0],185*L2,0.45),lerp(c[1],198*L2,0.45),lerp(c[2],232*L2,0.45)];}
+    px[i]=c[0];px[i+1]=c[1];px[i+2]=c[2];
+   }
+   if(light<0.8)for(const [x,y,s0] of stars)if(y<hill[x])setPx(x,y,[225,232,252],0.25+0.2*Math.sin(t*1.3+s0));
+   for(let x=0;x<W;x++){const g=groundY(x);for(let y=g;y<H;y++){const n=hash(x*3,y*5);setPx(x,y,(n>0.78&&y>g+1)?shade(x,y):snowCol(x,y));}}
+   const cy=knoll(55)-4,wood=[62*L2,58*L2,78*L2];
+   for(let y=cy;y<cy+4;y++)for(let x=52;x<=58;x++)setPx(x,y,wood);
+   for(let k=0;k<caps+1;k++)for(let x=51+k;x<=59-k;x++)setPx(x,cy-1-k,snowCol(x,cy));
+   const lit=cur.name!=='清晨';
+   for(const wx of [54,56])setPx(wx,cy+1,lit?[255,215,130]:[120,135,175]);
+   setPx(53,cy-3,wood);setPx(53,cy-4,wood);
+   for(const pn of pines){
+    const far=pn.far,body=far?[140,160,205]:[88,112,165],deep=far?[118,138,188]:[55,75,125],sn=far?[195,208,238]:[222,234,252];
+    const tiers=Math.max(2,Math.round(pn.h/4));
+    for(let k=0;k<pn.h;k++){
+     const y=pn.base-1-k,rel=k/pn.h,tpos=(k%Math.ceil(pn.h/tiers))/Math.ceil(pn.h/tiers);
+     const half=Math.max(0,Math.round((1-rel)*pn.h*0.32+(1-tpos)*1.6));
+     for(let dx=-half;dx<=half;dx++){
+      const n=hash(pn.x+dx,y),ad=Math.abs(dx)/Math.max(1,half);
+      let c;
+      if(tpos>0.6||(tpos>0.3&&ad<0.5)||(n>0.82-depth*0.3&&ad<0.8))c=sn;
+      else if(dx<0&&ad>0.4)c=deep;
+      else c=body;
+      setPx(pn.x+dx,y,c.map(v=>v*L2));
+     }
+    }
+    setPx(pn.x,pn.base-1-pn.h,sn.map(v=>v*L2));
+   }
+   for(const fx of [2,6,10,14,18]){for(let y=H-6;y<=H-2;y++)setPx(fx,y,[58*L2,64*L2,88*L2]);setPx(fx,H-7,snowCol(fx,H-7));}
+   for(let x=1;x<=19;x++){setPx(x,H-5,[58*L2,64*L2,88*L2]);if(caps>1)setPx(x,H-6,snowCol(x,H-6),0.7);}
+   for(const pr of prints){const a=(1-pr.fill)*(pr.tiny?0.6:0.85),c=[140*L2,158*L2,205*L2];setPx(pr.x,pr.y,c,a);if(!pr.tiny)setPx(pr.x,pr.y-1,c,a*0.6);}
+   {const w=walker,K=KINDS[w.k??kindIdx]||KINDS[0],x=Math.round(w.x),by=H-3,b=w.bob>0.5?-1:0;
+    if(K.syn==='thump'){const coat=[150*L2,60*L2,60*L2];setPx(x,by-4+b,[225*L2,190*L2,160*L2]);setPx(x,by-3+b,coat);setPx(x,by-2+b,coat);setPx(x-1,by-3+b,coat,0.8);setPx(x,by-1+b,[50,50,60]);setPx(x+w.dir,by-3+b,[230*L2,220*L2,90*L2],0.8);}
+    else if(K.syn==='hop'){const fur=[200*L2,185*L2,170*L2];setPx(x,by-1+b,fur);setPx(x+1,by-1+b,fur);setPx(x+(w.dir>0?1:0),by-2+b,fur);setPx(x+(w.dir>0?1:0),by-3+b,fur,0.8);}
+    else{const br=[110*L2,80*L2,60*L2];setPx(x,by-1+b,br);setPx(x+w.dir,by-1+b,[230*L2,150*L2,50*L2],0.9);}
+   }
+   for(const c of clumps)setPx(c.x,c.y,snowCol(c.x,c.y));
+   for(const f of flakes){
+    const a=[0.55,0.85,1][f.sz],c=[244,248,255];
+    setPx(f.x,f.y,c,a);
+    if(f.sz===2){setPx(f.x+1,f.y,c,0.35);setPx(f.x-1,f.y,c,0.35);setPx(f.x,f.y-1,c,0.35);setPx(f.x,f.y+1,c,0.35);}
+   }
+  },
+  status(){
+   const L=k=>last[k]?` · 最近 ${last[k]}`:'',K=KINDS[kindIdx]||KINDS[0],dens=this.knobVal;
+   const cut=Math.round(1100+9000*Math.pow(1-depth,2));
+   return [
+    {name:'降雪',role:'旋鈕控制密度',color:[220,230,250],meta:`${densName(dens)} · 空中 ${flakes.length} 片${L('flake')}`,bar:dens},
+    {name:'積雪',role:'越厚聲音越悶',color:[180,200,240],meta:`${Math.round(depth*100)}% · 高頻上限約 ${cut} Hz`,bar:depth},
+    {name:'足跡',role:'走一步發一個聲音',color:[150,165,205],meta:`${K.name} · ${prints.length} 個${L('foot')}`,bar:Math.min(1,prints.length/20)},
+   ];
+  },
+ };
+}
+
+// ================= THEME: STARRY NIGHT =================
+function makeStars(){
+ const p={},CL=22;
+ const KINDS=[
+  {name:'亮星',color:[245,240,255],syn:'bell'},
+  {name:'微星',color:[190,205,255],syn:'blip'},
+  {name:'粉紅星',color:[255,175,215],syn:'pad'},
+ ];
+ let seed=5;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+ const hash=(x,y)=>{const h=Math.sin(x*127.1+y*311.7)*43758.5453;return h-Math.floor(h);};
+ const bgStars=Array.from({length:40},()=>[Math.floor(rnd()*W),Math.floor(rnd()*CL),rnd()*9,rnd()]);
+ const CLOUD=[[70,58,120],[96,80,150],[128,104,170],[170,135,180],[210,165,175],[230,190,185]];
+ const circ=[];
+ for(let x=-4;x<70;x+=5)circ.push([x,28+Math.sin(x*0.7)*1.2,5+((x*7)%3)]);
+ [[16,23,6],[21,19,5.5],[25,15,4.5],[29,18,5],[33,22,5],[12,26,5],[41,25,4.5],[48,22,4.5],[53,20,4],[58,23,5],[63,21,4],[37,27,5]].forEach(c=>circ.push(c));
+ const cshade=new Float32Array(W*H).fill(-1);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  let best=null;
+  for(const [cx,cy,r] of circ){const d=Math.hypot(x-cx,y-cy)/r;if(d<1&&(!best||cy-r<best[1]-best[2]))best=[cx,cy,r,d];}
+  if(!best)continue;
+  const [cx,cy,r]=best,nx=(x-cx)/r,ny=(y-cy)/r,lx=58-x,ly=4-y,ll=Math.hypot(lx,ly)||1;
+  let sh=0.5+0.55*(nx*lx/ll+ny*ly/ll)-Math.max(0,(y-24)/10)+hash(x,y)*0.12;
+  cshade[y*W+x]=clamp(sh,0,1);
+ }
+ const PRESETS=[
+  {name:'北斗七星',pts:[[0,2],[4,1],[8,2],[11,4],[12,8],[17,8],[18,4]],edges:[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,3]],mel:[0,1,2,3,4,5,6]},
+  {name:'仙后座',pts:[[0,1],[4,5],[8,2],[12,6],[16,1]],edges:[[0,1],[1,2],[2,3],[3,4]],mel:[0,1,2,3,4]},
+  {name:'天鵝座',pts:[[7,0],[7,4],[7,8],[7,13],[1,5],[13,3]],edges:[[0,1],[1,2],[2,3],[4,1],[1,5]],mel:[0,4,1,5,2,3]},
+  {name:'獵戶座',pts:[[1,0],[10,1],[4,6],[6,6.5],[8,7],[2,13],[11,12]],edges:[[0,2],[2,3],[3,4],[4,1],[2,5],[4,6]],mel:[0,2,3,4,1,6,5]},
+  {name:'夏季大三角',pts:[[0,8],[10,0],[16,10]],edges:[[0,1],[1,2],[2,0]],mel:[0,1,2]},
+  {name:'天蠍座',pts:[[0,0],[2,3],[5,5],[7,8],[8,11],[11,13],[14,12],[15,9]],edges:[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7]],mel:[0,1,2,3,4,5,6,7]},
+  {name:'獅子座',pts:[[3,0],[0,2],[1,5],[4,6],[10,5],[15,7],[10,9]],edges:[[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,3]],mel:[0,1,2,3,4,5,6]},
+ ];
+ let stars,consts,cur,lastTap,meteors,last,budget,metT,nextId,twk,build;
+ function bbox(c){const ss=c.ids.map(i=>stars.find(q=>q.id===i)).filter(Boolean);if(!ss.length)return null;return [Math.min(...ss.map(q=>q.x)),Math.min(...ss.map(q=>q.y)),Math.max(...ss.map(q=>q.x)),Math.max(...ss.map(q=>q.y))];}
+ function startPreset(k){
+  const used=new Set(consts.map(c=>c.name).filter(Boolean));
+  let pool=PRESETS.filter(pr=>!used.has(pr.name));if(!pool.length)pool=PRESETS;
+  const pr=pool[Math.floor(Math.random()*pool.length)],mir=Math.random()<0.5;
+  const w=Math.max(...pr.pts.map(q=>q[0])),h=Math.max(...pr.pts.map(q=>q[1]));
+  let best=null;
+  for(let tries=0;tries<40;tries++){
+   const ox=Math.round(rand(2,W-3-w)),oy=Math.round(rand(1,Math.max(1.5,15-h)));
+   const boxes=consts.map(bbox).filter(Boolean).concat([[54,0,63,9]]);
+   const overlap=boxes.some(b=>!(ox+w+2<b[0]||ox-2>b[2]||oy+h+2<b[1]||oy-2>b[3]));
+   if(!overlap){best=[ox,oy];break;}
+   if(!best)best=[ox,oy];
+  }
+  while(consts.length>=3)removeConst(consts[0]);
+  const pts=pr.pts.map(([x,y])=>[best[0]+(mir?w-x:x),best[1]+y]);
+  const c={ids:[],edges:[],idx:0,next:t+1.5,born:t,pulse:0,name:pr.name};
+  consts.push(c);
+  build={pr,pts,c,placed:[],k};
+ }
+ function presetStep(k){
+  if(!build||build.placed.length>=build.pr.pts.length)startPreset(k);
+  const b=build,i=b.pr.mel[b.placed.length],[x,y]=b.pts[i];
+  const st={id:nextId++,x,y,k:b.k,flash:0,born:t};stars.push(st);
+  b.placed.push(i);b.c.ids.push(st.id);b.c.born=t;
+  const idOf=j=>{const pos=b.placed.indexOf(j);return pos<0?null:b.c.ids[pos];};
+  for(const [a,bb] of b.pr.edges){if(a===i||bb===i){const ia=idOf(a),ib=idOf(bb);if(ia&&ib)b.c.edges.push([ia,ib]);}}
+  light(st,0.7,true);
+  while(stars.length>p.maxStars&&consts.length>1)removeConst(consts[0]);
+ }
+ const octOf=y=>y<7?12:y<14?0:-12;
+ function starNote(st,v,force){
+  const K=KINDS[st.k],oct=octOf(st.y),deg=zone(st.x);
+  if(K.syn==='blip'){playBlip(deg,oct+12,v);return noteName(degMidi(deg,oct+12));}
+  return playNote(K.syn,deg,K.syn==='pad'?oct:oct,v,null,force);
+ }
+ function light(st,v,force){st.flash=1;const n=starNote(st,v,force);if(n)last.star=n;}
+ function removeConst(c){
+  consts=consts.filter(q=>q!==c);
+  if(build&&build.c===c)build=null;
+  const used=new Set();consts.forEach(q=>q.ids.forEach(i=>used.add(i)));
+  stars=stars.filter(st=>used.has(st.id));
+  if(cur===c)cur=null;
+ }
+ function spawnMeteor(){
+  const x=rand(18,W+10),y=rand(-2,6);
+  meteors.push({x,y,vx:-rand(14,20),vy:rand(7,10),age:0,hit:new Set()});
+  playWhoosh(0.8);
+  const ex=clamp(x-28,0,W-1);if(budget>=1){budget--;const n=playNote('pad',zone(ex),-12,0.45,null,false);if(n)last.meteor=n;}
+ }
+ return {
+  id:'stars',name:'星空',
+  sub:'夜空裡，點一下就點亮一顆星。幾秒內連續點下的星星會連成星座，星座會照連線的順序一直唱出自己的旋律。流星劃過時有長長的聲音，經過的星星也會被撥響。',
+  dropLabel:'連下一顆星（預設星座）',kindLabel:'星星',tiltLabel:'傾斜・旋律速度',shakeLabels:['閃爍','流星雨'],statusTitle:'星空',
+  kinds:KINDS,
+  phases:[
+   {name:'黃昏',mode:'A Aeolian',root:9,iv:[0,2,3,5,7,8,10],top:[40,30,80],bot:[110,80,150],light:0.85},
+   {name:'午夜',mode:'D Dorian',root:2,iv:[0,2,3,5,7,9,10],top:[22,18,52],bot:[70,58,120],light:0.7},
+   {name:'深夜',mode:'F Lydian',root:5,iv:[0,2,4,6,7,9,11],top:[12,10,32],bot:[48,40,92],light:0.55},
+   {name:'黎明',mode:'C Ionian',root:0,iv:[0,2,4,5,7,9,11],top:[48,40,96],bot:[150,115,165],light:0.95},
+  ],
+  drone:{tone:0.035,noise:0.004,freq:600},
+  params:[
+   {k:'linkSec',l:'連線時間',min:1,max:12,st:0.5,def:5,fmt:v=>v+'s'},
+   {k:'maxStars',l:'星星上限',min:4,max:40,st:1,def:24,fmt:v=>v+' 顆'},
+   {k:'meteor',l:'流星頻率',min:0,max:3,st:0.1,def:1,fmt:v=>'×'+(+v).toFixed(1)},
+   {k:'keepSec',l:'星座停留',min:30,max:600,st:10,def:240,fmt:v=>v+'s'},
+  ],
+  p,
+  help:`<li><b>連下一顆星（按鈕）</b>：從 7 個預設星座（北斗七星、仙后座、天鵝座、獵戶座、夏季大三角、天蠍座、獅子座）隨機挑一個，放在夜空的空位上。每按一下就點亮它的下一顆星並連上線，連完一個再按，就開始下一個。這就是 LilyGO 實體按鈕的玩法。</li>
+   <li><b>點夜空</b>：自己點亮一顆星，並播放它的音。左右位置決定音級（7 個音區，左低右高），高低位置決定八度：越高的星越高音。</li>
+   <li><b>連成星座</b>：在「連線時間」內接著點下的星星會用線連起來。點到已經亮著的星星，也可以把它接進新的星座，讓同一顆星屬於好幾個星座。隔太久再點，就開始一個新的星座。</li>
+   <li><b>星座的旋律</b>：兩顆星以上的星座會沿著連線的順序，一顆一顆唱出自己的旋律，唱完停一下再重來。一道光會沿著線移動，標出正在唱的星。</li>
+   <li><b>三種星</b>：<b>亮星</b>＝鐘聲、<b>微星</b>＝輕輕的高音、<b>粉紅星</b>＝慢慢浮出的 pad。</li>
+   <li><b>流星</b>：偶爾會有流星劃過，帶著一聲往下滑的風聲和一個長音；流星經過的星星會被撥響。</li>
+   <li><b>傾斜</b>：調整旋律的速度，往右傾變快、往左傾變慢。<b>閃爍</b>：所有星星由左到右依序閃一次，像撥一串琴弦。<b>流星雨</b>：一連串流星劃過。</li>
+   <li>星星數量超過「星星上限」，或星座停留超過「星座停留」時間，最舊的星座會慢慢消失。</li>
+   <li><b>時段</b>：黃昏 A Aeolian → 午夜 D Dorian → 深夜 F Lydian → 黎明 C Ionian。</li>`,
+  init(){stars=[];consts=[];cur=null;lastTap=-99;meteors=[];last={};budget=2;metT=rand(10,20);nextId=1;twk=[];build=null;},
+  popText(){return `星星 ${stars.length} · 星座 ${consts.filter(c=>c.ids.length>1).length}`;},
+  drop(x,k,y){
+   if(y==null){presetStep(k);return;}
+   y=clamp(y,1,CL-2);
+   let st=stars.find(q=>Math.hypot(q.x-x,q.y-y)<2.5);
+   if(!st){st={id:nextId++,x,y,k,flash:0,born:t};stars.push(st);}
+   if(!cur||t-lastTap>p.linkSec||!consts.includes(cur)){cur={ids:[],edges:[],idx:0,next:t+1.5,born:t,pulse:0};consts.push(cur);}
+   if(cur.ids[cur.ids.length-1]!==st.id){const prev=cur.ids[cur.ids.length-1];cur.ids.push(st.id);if(prev)cur.edges.push([prev,st.id]);}
+   cur.born=t;lastTap=t;
+   light(st,0.7,true);
+   while(stars.length>p.maxStars&&consts.length>1)removeConst(consts[0]);
+  },
+  shake(strong){
+   if(!strong){const sorted=[...stars].sort((a,b)=>a.x-b.x);sorted.forEach((st,i)=>twk.push({st,at:t+i*0.12}));}
+   else{for(let i=0;i<6;i++)setTimeout(()=>{if(theme&&theme.id==='stars')spawnMeteor();},i*450);}
+  },
+  step(dt){
+   const S=C.speed,tempo=Math.pow(2,tilt);
+   budget=Math.min(3,budget+dt*3);
+   for(const st of stars)st.flash=Math.max(0,st.flash-dt*1.8);
+   twk=twk.filter(w=>{if(t>=w.at){if(stars.includes(w.st)){w.st.flash=1;if(budget>=1){budget--;starNote(w.st,0.45,false);}}return false;}return true;});
+   for(const c of consts){
+    if(c.ids.length<2)continue;
+    if(t>=c.next){
+     const st=stars.find(q=>q.id===c.ids[c.idx]);
+     if(st)light(st,0.55,false);
+     c.from=c.idx;c.idx++;c.pulse=0;
+     if(c.idx>=c.ids.length){c.idx=0;c.next=t+2.5/tempo;c.from=-1;}
+     else c.next=t+0.5/tempo;
+    }
+    c.pulse=Math.min(1,c.pulse+dt*S*2*tempo);
+   }
+   for(const c of [...consts])if(t-c.born>p.keepSec&&c!==cur)removeConst(c);
+   metT-=dt*p.meteor;
+   if(metT<0&&p.meteor>0){metT=rand(12,30);spawnMeteor();}
+   for(const m of meteors){
+    m.age+=dt;m.x+=m.vx*dt*S;m.y+=m.vy*dt*S;
+    for(const st of stars){if(!m.hit.has(st)&&Math.hypot(st.x-m.x,st.y-m.y)<2.2){m.hit.add(st);st.flash=1;if(budget>=1){budget--;starNote(st,0.5,false);}}}
+   }
+   meteors=meteors.filter(m=>m.x>-10&&m.y<CL+4);
+  },
+  draw(pb){
+   const {top,bot,light}=pb;
+   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i=(y*W+x)*3,f=Math.min(1,y/(CL+4));
+    const glow=Math.max(0,1-Math.hypot((x-58)/14,(y-5)/9))*0.25;
+    px[i]=lerp(top[0],bot[0],f)+glow*90;px[i+1]=lerp(top[1],bot[1],f)+glow*60;px[i+2]=lerp(top[2],bot[2],f)+glow*110;
+   }
+   for(const [x,y,s0,b] of bgStars)setPx(x,y,[230,225,255],(0.18+0.22*b)*(0.6+0.4*Math.sin(t*(0.8+b)+s0)));
+   const moon=[[57,2],[56,3],[56,4],[56,5],[57,6],[58,7],[59,7],[60,7],[61,6]];
+   moon.forEach(([x,y])=>setPx(x,y,[235,165,205].map(v=>v*(0.7+0.3*light))));
+   setPx(58,6,[220,150,195],0.5);
+   const bob=Math.round(Math.sin(t*0.15)*0.6);
+   for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const sh=cshade[y*W+((x+bob+W)%W)];if(sh<0)continue;
+    const idx=sh>0.86?5:sh>0.72?4:sh>0.56?3:sh>0.38?2:sh>0.2?1:0;
+    setPx(x,y,CLOUD[idx].map(v=>v*(0.55+0.45*light)));
+   }
+   for(const c of consts){
+    const fade=Math.min(1,(p.keepSec-(t-c.born))/10);
+    for(const [ia,ib] of c.edges){
+     const a=stars.find(q=>q.id===ia),b=stars.find(q=>q.id===ib);if(!a||!b)continue;
+     const n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.y-a.y)));
+     for(let j=1;j<n;j++)setPx(a.x+(b.x-a.x)*j/n,a.y+(b.y-a.y)*j/n,[215,200,255],0.5*fade);
+    }
+    if(c.from!=null&&c.from>=0&&c.from<c.ids.length-1&&c.pulse<1){
+     const a=stars.find(q=>q.id===c.ids[c.from]),b=stars.find(q=>q.id===c.ids[c.from+1]);
+     if(a&&b)setPx(a.x+(b.x-a.x)*c.pulse,a.y+(b.y-a.y)*c.pulse,[255,245,255],0.9);
+    }
+   }
+   for(const st of stars){
+    const col=KINDS[st.k].color,b=0.75+0.25*st.flash,tw=0.85+0.15*Math.sin(t*3+st.id);
+    setPx(st.x,st.y,col,Math.min(1,b*tw+0.15));
+    const arm=0.3+0.55*st.flash;
+    for(const [ox,oy] of [[1,0],[-1,0],[0,1],[0,-1]])setPx(st.x+ox,st.y+oy,col,arm*tw);
+    if(st.flash>0.5)for(const [ox,oy] of [[2,0],[-2,0],[0,2],[0,-2]])setPx(st.x+ox,st.y+oy,col,(st.flash-0.5)*0.6);
+   }
+   for(const m of meteors){
+    for(let k=0;k<7;k++){const fx=m.x-m.vx*0.05*k,fy=m.y-m.vy*0.05*k;setPx(fx,fy,[250,245,255],Math.max(0,0.95-k*0.13));}
+    setPx(m.x+1,m.y,[250,245,255],0.4);setPx(m.x,m.y-1,[250,245,255],0.4);
+   }
+  },
+  status(){
+   const L=k=>last[k]?` · 最近 ${last[k]}`:'',mc=consts.filter(c=>c.ids.length>1);
+   return [
+    {name:'星星',role:'每顆一個音',color:[245,240,255],meta:`${stars.length}／${p.maxStars} 顆${L('star')}`,bar:stars.length/p.maxStars},
+    {name:'星座',role:'沿連線唱出旋律',color:[200,185,245],meta:`${mc.length} 個${mc.length?` · ${mc.map(c=>c.name||'自訂').join('、')}`:''}`,bar:Math.min(1,mc.length/5)},
+    {name:'正在連',role:'按一下連下一顆',color:[255,240,200],meta:build&&build.placed.length<build.pr.pts.length?`${build.pr.name} ${build.placed.length}／${build.pr.pts.length}`:'按投放開始新的星座',bar:build?build.placed.length/build.pr.pts.length:0},
+    {name:'流星',role:'長音與撥響星星',color:[255,175,215],meta:`${meteors.length} 顆劃過中${L('meteor')}`,bar:Math.min(1,meteors.length/4)},
+   ];
+  },
+ };
+}
+
+// ================= UI / LOOP =================
+const THEMES=[makeAquarium(),makeRain(),makeRipple(),makeKoi(),makeFirefly(),makeWind(),makeSnow(),makeStars()];
+THEMES.forEach(th=>th.params.forEach(s=>{th.p[s.k]=s.def;}));
+const $=id=>document.getElementById(id);
+let statusRows=[];
+
+function buildSliders(){
+ const sw=$('sliders');sw.innerHTML='';
+ const common=[
+  {k:'speed',l:'整體速度',min:0.5,max:3,st:0.1,fmt:v=>'×'+(+v).toFixed(1),obj:C},
+  {k:'reverb',l:'殘響',min:0,max:1,st:0.05,fmt:v=>Math.round(v*100)+'%',obj:C,on:v=>{if(revSend)revSend.gain.value=v;}},
+  {k:'phaseSec',l:'時段長度',min:30,max:300,st:10,fmt:v=>v+'s',obj:C},
+ ];
+ const list=[...common,...theme.params.map(s=>Object.assign({obj:theme.p},s))];
+ list.forEach(s=>{
+  const row=document.createElement('div');row.className='slider';
+  row.innerHTML=`<span>${s.l}</span><input type="range" min="${s.min}" max="${s.max}" step="${s.st}" value="${s.obj[s.k]}"><output>${s.fmt(s.obj[s.k])}</output>`;
+  const inp=row.querySelector('input'),out=row.querySelector('output');
+  inp.oninput=()=>{s.obj[s.k]=+inp.value;out.textContent=s.fmt(+inp.value);if(s.on)s.on(+inp.value);};
+  sw.appendChild(row);
+ });
+}
+function buildStatus(){
+ const el=$('statusList');el.innerHTML='';
+ statusRows=theme.status().map(r=>{
+  const d=document.createElement('div');d.className='row';
+  const c=`rgb(${r.color})`;
+  d.innerHTML=`<div class="name"><span class="dot" style="background:${c}"></span>${r.name}<span style="color:var(--dim);font-size:12px">${r.role}</span></div>
+  <div class="meta"></div><div class="bar"><i style="background:${c}"></i></div>`;
+  el.appendChild(d);
+  return {meta:d.querySelector('.meta'),bar:d.querySelector('.bar i')};
+ });
+}
+function setKind(i){
+ kindIdx=i;const k=theme.kinds[i];
+ $('kindName').textContent=`${theme.kindLabel}：${k.name}`;
+ $('kindDot').style.background=`rgb(${k.color})`;
+}
+function updateHud(){const p=curPhase();$('phase').textContent=`${p.name} · ${p.mode}`;}
+function switchTheme(id){
+ theme=THEMES.find(x=>x.id===id);
+ phase=0;phasePos=0;flash=0;
+ theme.init();
+ document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.id===id));
+ $('sub').textContent=theme.sub;
+ $('drop').textContent=theme.dropLabel;
+ $('tiltLabel').textContent=theme.tiltLabel;
+ $('shakeL').textContent=theme.shakeLabels[0];
+ $('shakeS').textContent=theme.shakeLabels[1];
+ $('statusTitle').textContent=theme.statusTitle;
+ $('knobRow').style.display=theme.knob?'':'none';
+ if(theme.knob){$('knobLabel').textContent=theme.knob.label;$('knob').value=theme.knobVal;$('knobOut').textContent=theme.knob.fmt(theme.knobVal);}
+ $('help').innerHTML=theme.help+'<li>鍵盤：空白鍵投放、1／2／3 切換種類、←／→ 傾斜、S 輕、D 重。</li>';
+ document.title=`${theme.name} · Ambient 原型`;
+ setKind(0);buildSliders();buildStatus();updateHud();
+ if(AC){setDrone(false);setDroneMix(theme.drone);setMuffle(20000);}
+}
+THEMES.forEach(th=>{
+ const b=document.createElement('button');b.textContent=th.name;b.dataset.id=th.id;
+ b.onclick=()=>{if(theme.id!==th.id)switchTheme(th.id);};
+ $('tabs').appendChild(b);
+});
+
+function nextPhase(){phasePos=0;phase=(phase+1)%theme.phases.length;if(AC)setDrone(false);updateHud();}
+let lastDrop=0;
+function dropAt(x,y){const now=performance.now();if(now-lastDrop<180)return;lastDrop=now;theme.drop(x,kindIdx,y);}
+cv.addEventListener('pointerdown',e=>{
+ const r=cv.getBoundingClientRect();const yy=Math.floor((e.clientY-r.top)/r.height*H);dropAt(clamp(Math.floor((e.clientX-r.left)/r.width*W),0,W-1),isNaN(yy)?undefined:clamp(yy,1,H-2));
+});
+$('drop').onclick=()=>dropAt(Math.floor(rand(2,W-2)));
+$('switch').onclick=()=>setKind((kindIdx+1)%theme.kinds.length);
+$('start').onclick=e=>{
+ try{initAudio();AC.resume();started=true;}catch(err){}
+ e.currentTarget.style.display='none';
+};
+$('nextPhase').onclick=nextPhase;
+const tiltIn=$('tilt'),tiltOut=$('tiltOut');
+function setTilt(v){tilt=clamp(v,-1,1);tiltIn.value=tilt;tiltOut.textContent=Math.abs(tilt)<0.03?'水平':(tilt<0?'左 ':'右 ')+Math.round(Math.abs(tilt)*100)+'%';}
+tiltIn.oninput=()=>setTilt(+tiltIn.value);
+$('level').onclick=()=>setTilt(0);
+$('knob').oninput=()=>{if(!theme.knob)return;theme.knobVal=+$('knob').value;$('knobOut').textContent=theme.knob.fmt(theme.knobVal);};
+$('shakeL').onclick=()=>theme.shake(false);
+$('shakeS').onclick=()=>theme.shake(true);
+window.addEventListener('keydown',e=>{
+ if(e.code==='Space'){e.preventDefault();dropAt(Math.floor(rand(2,W-2)));}
+ if(e.code==='ArrowLeft')setTilt(tilt-0.1);
+ if(e.code==='ArrowRight')setTilt(tilt+0.1);
+ if(e.code==='KeyS')theme.shake(false);
+ if(e.code==='KeyD')theme.shake(true);
+ if(theme.knob&&(e.code==='BracketLeft'||e.code==='BracketRight')){theme.knobVal=clamp(theme.knobVal+(e.code==='BracketRight'?0.05:-0.05),0,1);$('knob').value=theme.knobVal;$('knobOut').textContent=theme.knob.fmt(theme.knobVal);}
+ if(['Digit1','Digit2','Digit3'].includes(e.code))setKind(Math.min(theme.kinds.length-1,+e.code.slice(-1)-1));
+});
+
+switchTheme('aquarium');
+
+setInterval(()=>{
+ const st=theme.status();
+ st.forEach((r,i)=>{if(statusRows[i]){statusRows[i].meta.textContent=r.meta;statusRows[i].bar.style.width=Math.round(clamp(r.bar,0,1)*100)+'%';}});
+ $('pop').textContent=theme.popText();
+ $('voices').textContent=activeVoices()+' 個聲部';
+},250);
+
+function blit(){
+ const RW=W*CELL;
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const i=(y*W+x)*3;
+  let r=px[i],g=px[i+1],b=px[i+2];
+  if(flash>0){r+=(255-r)*flash*0.7;g+=(255-g)*flash*0.7;b+=(255-b)*flash*0.75;}
+  r=clamp(r,14,255);g=clamp(g,15,255);b=clamp(b,18,255);
+  for(let yy=1;yy<7;yy++){
+   const row=((y*CELL+yy)*RW+x*CELL)*4;
+   for(let xx=1;xx<7;xx++){
+    if((yy===1||yy===6)&&(xx===1||xx===6))continue;
+    const o=row+xx*4;D[o]=r;D[o+1]=g;D[o+2]=b;
+   }
+  }
+ }
+ ctx.putImageData(img,0,0);
+}
+let lastTs=performance.now();
+function loop(ts){
+ const dt=Math.min(0.05,(ts-lastTs)/1000);lastTs=ts;
+ t+=dt;phasePos+=dt;
+ if(phasePos>=C.phaseSec)nextPhase();
+ flash=Math.max(0,flash-dt*2.5);
+ theme.step(dt);
+ theme.draw(phaseBlend());
+ blit();
+ requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
