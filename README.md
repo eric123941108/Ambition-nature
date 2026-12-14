@@ -19,5 +19,3 @@ project/hardware/enclosure-stl/  3D 列印檔（外殼、背蓋、旋鈕、固�
 project/hardware/fusion/       Fusion 外殼建模腳本
 project/firmware/              燈板與 EC11 測試程式（ESP32-S3）
 ```
-
-王中甫 · 國立清華大學 設計系
