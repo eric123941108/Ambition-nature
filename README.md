@@ -16,6 +16,5 @@ project/index.html             專案介紹頁
 project/prototype/             八個世界的網頁原型
 project/media/                 影片、截圖、爆炸圖
 project/hardware/enclosure-stl/  3D 列印檔（外殼、背蓋、旋鈕、固定塊）
-project/hardware/fusion/       Fusion 外殼建模腳本
 project/firmware/              燈板與 EC11 測試程式（ESP32-S3）
 ```
