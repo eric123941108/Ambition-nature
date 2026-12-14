@@ -5,87 +5,86 @@
 <meta name="theme-color" content="#0b1016">
 <title>Ambient Nature</title>
 <style>
-:root{--bg:#0b1016;--panel:#141b24;--line:#223040;--text:#e7edf3;--dim:#8796a8;--accent:#6fd3ff;--warn:#f0a0b8}
+:root{--bg:#0d0f14;--card:#1b1e26;--accent:#8cd9f2;--line:#8cd9f238;--dim:#8f949e;--text:#ebeef2;--warn:#e89a9a}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"PingFang TC","Noto Sans TC",system-ui,sans-serif}
-.wrap{max-width:520px;margin:0 auto;padding:20px 16px calc(40px + env(safe-area-inset-bottom))}
-.eyebrow{font-size:12px;letter-spacing:.18em;color:var(--dim);margin:0}
-h1{font-size:30px;margin:4px 0 2px;font-weight:700}
-.sub{color:var(--dim);font-size:14px;margin:0 0 6px}
-.prog{height:3px;background:var(--line);border-radius:2px;overflow:hidden;margin:8px 0 4px}
-.prog i{display:block;height:100%;background:var(--accent);width:0;transition:width 1s linear}
-h2{font-size:13px;color:var(--dim);font-weight:500;margin:22px 0 8px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.row3{grid-template-columns:repeat(3,1fr)}
-button{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 8px;font-size:15px;cursor:pointer;transition:transform .08s}
-button:active{transform:scale(.97)}
-button.on{background:#17323f;border-color:var(--accent)}
-button:disabled{opacity:.32}
-.tile{text-align:left;padding:12px}
-.tile b{display:block;font-size:16px;margin-bottom:2px}
-.tile span{font-size:12px;color:var(--dim)}
-.dot{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
-.big{width:100%;padding:20px;font-size:20px;font-weight:700;margin-top:8px;background:#17323f;border-color:#2b5a70}
-.hero{padding:26px;font-size:22px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
-.slider{display:grid;grid-template-columns:4em 1fr 3em;align-items:center;gap:10px;font-size:14px;margin:6px 0}
-.slider output{color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
-input[type=range]{width:100%;accent-color:var(--accent)}
-input.txt{width:100%;font:inherit;font-size:22px;letter-spacing:.2em;text-transform:uppercase;text-align:center;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
-.status{margin-top:22px;font-size:13px;color:var(--dim);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.off{color:var(--warn)}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"PingFang TC","Noto Sans TC",system-ui,sans-serif;transition:background .6s}
+.wrap{max-width:520px;margin:0 auto;padding:18px 18px calc(40px + env(safe-area-inset-bottom))}
+.top{display:flex;justify-content:space-between;align-items:center}
+.chip{font:12px ui-monospace,Menlo,monospace;color:var(--dim);background:var(--card);border-radius:99px;padding:6px 12px;transition:background .6s}
+.state{font-size:12px;color:var(--dim);display:flex;align-items:center;gap:6px}
+.state i{width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.state.ok i{background:var(--accent)}
+h1{font:700 34px ui-rounded,-apple-system,"PingFang TC",sans-serif;margin:14px 0 2px}
+.sub{color:var(--dim);font-size:15px;margin:0 0 14px}
+h2{font-size:12px;color:var(--dim);font-weight:600;margin:22px 0 8px}
+.led{display:block;width:100%;aspect-ratio:2/1;background:#000;border:1px solid var(--line);border-radius:12px;padding:8px}
+.led canvas{width:100%;height:100%;display:block}
+.meter{height:4px;border-radius:2px;background:var(--line);margin-top:10px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--accent);opacity:.55}
+.meter.hit i{opacity:1}
 .note{font-size:13px;color:var(--dim);line-height:1.6;margin:8px 2px 0}
 .msg{font-size:14px;line-height:1.6;color:var(--warn);margin-top:8px}
-.aim{position:relative;height:34px;border-radius:10px;background:linear-gradient(90deg,#14202b,#1d3342,#14202b);border:1px solid var(--line);margin-top:10px;overflow:hidden}
-.aim i{position:absolute;top:3px;bottom:3px;width:8px;margin-left:-4px;border-radius:4px;background:var(--accent);left:50%}
-.aim b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;opacity:0;transition:opacity .4s}
-.aim b.show{opacity:1;transition:none}
-.meter{position:relative;height:6px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden}
-.meter i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--accent)}
-.meter s{position:absolute;top:0;bottom:0;left:66%;width:2px;background:#fff8}
-.meter.hit i{background:#ffd36f}
-.banner{background:#2a1820;border:1px solid #5a2b3a;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.6;margin-top:12px}
+button{font:inherit;color:var(--dim);background:var(--card);border:1.2px solid transparent;border-radius:99px;padding:11px 8px;font-size:15px;cursor:pointer;transition:transform .1s,background .6s,border-color .3s}
+button:active{transform:scale(.97);opacity:.85}
+button.on{color:#fff;border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--card))}
+button:disabled{opacity:.32}
+.start{width:100%;margin-top:10px;padding:16px;font-size:18px;font-weight:700;color:var(--bg);background:var(--accent)}
+.ctl{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center;margin-top:10px}
+.ctl button{color:var(--text);font-weight:500}
+.sens{display:grid;grid-template-columns:auto 1fr 1.4em;gap:8px;align-items:center;font-size:13px;color:var(--dim)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.row3{grid-template-columns:repeat(3,1fr);gap:8px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{text-align:left;padding:12px;border-radius:14px;color:var(--text);border-width:1.5px}
+.tile b{display:flex;justify-content:space-between;align-items:center;font-size:16px;margin-bottom:3px}
+.tile b i{width:8px;height:8px;border-radius:50%;opacity:.6}
+.tile.on b i{opacity:1}
+.tile span{font-size:12px}
+.tile.on{background:var(--tc)!important}
+.slider{display:grid;grid-template-columns:1fr 3em;align-items:center;gap:10px}
+.slider output{color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+input.txt{width:100%;font:inherit;font-size:22px;letter-spacing:.2em;text-transform:uppercase;text-align:center;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.status{margin-top:24px;font-size:12px;color:var(--dim);display:flex;gap:14px;flex-wrap:wrap}
+.banner{color:var(--warn);font-size:13px;margin:-6px 0 10px}
 [hidden]{display:none!important}
 </style></head><body><div class="wrap">
-<p class="eyebrow">AMBIENT NATURE</p>
-
 <!-- 沒有房間碼：請使用者掃 QR code 或輸入 -->
 <section id="join" hidden>
+ <p class="chip" style="display:inline-block">AMBIENT NATURE</p>
  <h1>加入</h1>
  <p class="sub">掃燈板上的 QR code，或輸入房間碼。</p>
  <input class="txt" id="roomIn" maxlength="6" placeholder="房間碼" autocomplete="off" autocapitalize="characters">
- <button class="big" id="joinBtn">加入</button>
+ <button class="start" id="joinBtn">加入</button>
  <p class="note">燈板上沒有 QR code 時，請工作人員長按主機的按鈕 1 秒叫出來。</p>
 </section>
 
 <section id="app" hidden>
+ <div class="top"><span class="chip" id="roomChip"></span><span class="state" id="link"><i></i><span>連線中</span></span></div>
  <h1 id="theme">連線中…</h1>
  <p class="sub" id="phaseLine"></p>
- <div class="prog"><i id="prog"></i></div>
- <div class="banner" id="offline" hidden></div>
+ <p class="banner" id="offline" hidden></p>
 
- <div id="throwBox">
-  <button class="big hero" id="throwStart">開始拋擲</button>
-  <div class="msg" id="permMsg"></div>
-  <div id="throwUI" hidden>
-   <div class="aim"><i id="aimDot"></i><b id="aimFx">拋！</b></div>
-   <div class="meter"><i id="meter"></i><s></s></div>
-   <p class="note" id="throwMsg">先用你想要的拿法對準燈板中間，按下面的按鈕。之後左右轉來瞄準，往燈板推一下或甩一下手腕就會投放。</p>
-   <button id="recenter" style="width:100%;margin-top:4px">對準燈板中間後按這裡（換拿法也要按）</button>
-   <div class="slider"><span>靈敏度</span><input type="range" id="sens" min="1" max="10" value="6"><output id="sensOut">6</output></div>
+ <div class="led"><canvas id="led" width="640" height="320"></canvas></div>
+ <div class="meter" id="meterBox"><i id="meter"></i></div>
+ <button class="start" id="throwStart">開始拋擲</button>
+ <div class="msg" id="permMsg"></div>
+ <div id="throwUI" hidden>
+  <p class="note" id="throwMsg">左右轉手機瞄準，往燈板甩一下就會投放</p>
+  <div class="ctl">
+   <button id="recenter">◎ 對準中間</button>
+   <div class="sens"><span>✋</span><input type="range" id="sens" min="1" max="10" value="6"><output id="sensOut">6</output></div>
   </div>
  </div>
 
- <h2 id="kindTitle">投放</h2><div class="row row3" id="kinds"></div>
- <button class="big" id="drop">投放</button>
- <div class="two"><button id="shakeL">輕輕晃</button><button id="shakeS">用力搖</button></div>
-
- <h2>世界</h2><div class="grid" id="themes"></div>
+ <h2>投放物</h2><div class="row row3" id="kinds"></div>
  <h2>時段</h2><div class="row" id="phases"></div>
- <div class="slider" id="extraRow" hidden><span id="extraLabel"></span><input type="range" id="extra" min="0" max="100"><output id="extraOut"></output></div>
+ <p class="note" id="realNote" hidden>跟著台北真實時間走；手動切換的話，3 分鐘沒人動會慢慢回來</p>
+ <div id="extraRow" hidden><h2 id="extraLabel"></h2><div class="slider"><input type="range" id="extra" min="0" max="100"><output id="extraOut"></output></div></div>
+ <h2>世界</h2><div class="grid" id="themes"></div>
 
- <div class="status"><span id="pop"></span><span id="voices"></span><span id="link">連線中…</span></div>
+ <div class="status"><span id="pop"></span><span id="voices"></span><span id="ctrl"></span><span id="noise"></span></div>
 </section>
 </div>
 <script>
@@ -103,7 +102,7 @@ if(room.length!==6){
  $('join').hidden=false;
  $('joinBtn').onclick=()=>{const r=clean($('roomIn').value);if(r.length===6){location.hash=r;location.reload();}};
  $('roomIn').onkeydown=e=>{if(e.key==='Enter')$('joinBtn').click();};
-}else{ $('app').hidden=false; start(); }
+}else{ $('app').hidden=false; setTimeout(start); }   // 等整段程式載入完再開始
 
 // ---------- 迷你 MQTT 3.1.1（WebSocket）：只用到 CONNECT / SUBSCRIBE / PUBLISH QoS0 / PING ----------
 function mqtt(url,clientId,subs,onMsg,onUp){
@@ -141,10 +140,19 @@ function mqtt(url,clientId,subs,onMsg,onUp){
 }
 
 // ---------- 介面 ----------
-const SHAKE={aquarium:['輕輕晃','用力搖'],rain:['一陣風','打雷'],ripple:['輕輕晃','拍水面'],koi:['輕輕晃','拍手'],firefly:['驚動','一起閃'],wind:['搖樹','狂風'],snow:['搖樹','抖落積雪'],stars:['閃爍','流星雨']};
-const DROP={aquarium:'丟飼料',rain:'召喚一朵雲',ripple:'丟石頭',koi:'撒飼料',firefly:'放一盞光',wind:'吹一陣風',snow:'走一步',stars:'連下一顆星'};
+// 每個世界的配色（跟 iPhone App 的 WorldStyle 一樣）：底色、卡片、主色、次要文字
+const WS={aquarium:['#06121c','#0f2a38','#5fc8e8','#7d9fae'],rain:['#0a0f1e','#18213d','#8fa8f0','#8a94b4'],ripple:['#061617','#0f2f2e','#6fd6c4','#7fa8a3'],koi:['#150d0a','#33201a','#f08a5d','#b39488'],
+ firefly:['#0b1108','#1e2915','#cde85f','#97a684'],wind:['#0d130b','#21301b','#9ed27a','#93a68a'],snow:['#0f1318','#222a34','#dfe9f3','#98a3b0'],stars:['#07091a','#171c3a','#b4a6ff','#8e8cb4']};
+const WS0=['#0d0f14','#1b1e26','#8cd9f2','#8f949e'];
+let curWS=WS0;
+function applyWS(id){
+ const w=WS[id]||WS0;curWS=w;const r=document.documentElement.style;
+ r.setProperty('--bg',w[0]);r.setProperty('--card',w[1]);r.setProperty('--accent',w[2]);r.setProperty('--line',w[2]+'38');r.setProperty('--dim',w[3]);
+ document.querySelector('meta[name=theme-color]').content=w[0];
+}
 
 function start(){
+ $('roomChip').textContent='▦ '+room;
  const base=PREFIX+room+'/';
  const cid='an-web-'+Math.random().toString(36).slice(2,10);
  M=mqtt(BROKER,cid,[base+'state',base+'online'],(t,p)=>{
@@ -162,37 +170,37 @@ function showLink(){
  else if(online===false||(!fresh&&lastState))text='主機目前沒有連線';
  else if(!lastState)text='等待主機回應…';
  else{text='已連線';bad=false;}
- $('link').innerHTML=bad?'<span class="off">'+text+'</span>':text;
- $('offline').hidden=!bad||!lastState&&up&&online!==false;
- $('offline').textContent=bad?(text+'（房間 '+room+'）。請確認主機有開、有連上網路。'):'';
+ $('link').classList.toggle('ok',!bad);
+ $('link').lastChild.textContent=bad?'連線中':'已連線';
+ $('offline').hidden=!bad;
+ $('offline').textContent=bad?text:'';
  if(!lastState&&!up)$('theme').textContent='連線中…';
 }
 function btn(html,cls,on,dis,fn){const b=document.createElement('button');b.innerHTML=html;b.className=cls+(on?' on':'');b.disabled=dis;b.onclick=fn;return b;}
 function render(){
  if(!S||!S.themes)return;
+ const id=S.themes[S.theme].id;applyWS(id);
  $('theme').textContent=S.themes[S.theme].name;
- $('phaseLine').textContent=S.phases[S.phase]+' · '+S.modes[S.phase];
- $('prog').style.width=Math.round(S.phasePos/S.phaseSec*100)+'%';
+ $('phaseLine').textContent=S.phases[S.phase]+(S.modes?' · '+S.modes[S.phase]:'');
  const T=$('themes');T.innerHTML='';
- S.themes.forEach((t,i)=>T.appendChild(btn('<b>'+t.name+'</b><span>'+(t.ready?t.hint:'尚未移植')+'</span>','tile',i==S.theme,!t.ready,()=>cmd('theme',i))));
+ S.themes.forEach((t,i)=>{const w=WS[t.id]||WS0;
+  const b=btn('<b>'+t.name+'<i style="background:'+w[2]+'"></i></b><span style="color:'+w[3]+'">'+(t.ready?t.hint:'尚未移植')+'</span>','tile',i==S.theme,!t.ready,()=>cmd('theme',i));
+  b.style.background=w[1];b.style.setProperty('--tc',w[1]);if(i==S.theme)b.style.borderColor=w[2];T.appendChild(b);});
  const P=$('phases');P.innerHTML='';
  S.phases.forEach((p,i)=>P.appendChild(btn(p,'',i==S.phase,false,()=>cmd('phase',i))));
+ $('realNote').hidden=!S.realTime;
  const K=$('kinds');K.innerHTML='';
  S.kinds.forEach((k,i)=>K.appendChild(btn('<span class="dot" style="background:'+k.color+'"></span>'+k.name,'',i==S.kind,false,()=>cmd('kind',i))));
- const id=S.themes[S.theme].id;
- $('drop').textContent=DROP[id]||'投放';
- $('shakeL').textContent=(SHAKE[id]||['輕輕晃'])[0];
- $('shakeS').textContent=(SHAKE[id]||['','用力搖'])[1];
  $('extraRow').hidden=!S.extra;
  if(S.extra){$('extraLabel').textContent=S.extra.label;if(!dragging)$('extra').value=S.extra.value;$('extraOut').textContent=$('extra').value;}
  $('pop').textContent=S.popLabel+' '+S.pop+'／'+S.maxPop;
  $('voices').textContent=S.voices+' 個聲部';
+ $('ctrl').textContent=S.ctrl?'控制器 已連線':'控制器 沒訊號';
+ $('noise').textContent=S.mic?'現場噪音 '+S.noise+'%　生物退縮 '+S.hush+'%':'';
 }
+const kindColor=()=>S&&S.kinds&&S.kinds[S.kind]?S.kinds[S.kind].color:curWS[2];
 
 function bind(){
- $('drop').onclick=()=>cmd('drop');
- $('shakeL').onclick=()=>cmd('shake',0);
- $('shakeS').onclick=()=>cmd('shake',1);
  const ex=$('extra');
  ex.oninput=()=>{dragging=true;$('extraOut').textContent=ex.value;};
  ex.onchange=()=>{dragging=false;cmd('extra',ex.value);};
@@ -237,16 +245,28 @@ function bind(){
  function aimAgo(ms){const t=performance.now()-ms;for(let i=hist.length-1;i>=0;i--)if(hist[i][0]<=t)return hist[i][1];return aim;}
  $('recenter').onclick=()=>{needCal=true;};
  // 畫面跟著螢幕更新走，不加動畫，看起來才跟得上手
- let sc=0;
+ let sc=0,fireT=-9,fireX=32;
+ const cv=$('led'),cx=cv.getContext('2d'),LW=64,LH=32,CS=cv.width/LW;
+ const dot=(x,y,c,a)=>{if(x<0||x>=LW||y<0||y>=LH)return;cx.globalAlpha=a;cx.fillStyle=c;cx.beginPath();cx.arc((x+.5)*CS,(y+.5)*CS,CS*.36,0,7);cx.fill();};
  (function frame(){
-  $('aimDot').style.left=(aim*100)+'%';
-  const m=$('meter');m.style.width=Math.min(100,sc*66)+'%';m.parentNode.classList.toggle('hit',sc>=1);
+  cx.clearRect(0,0,cv.width,cv.height);
+  const ac=curWS[2],kc=kindColor();
+  for(let y=0;y<LH;y++)for(let x=0;x<LW;x++)dot(x,y,ac,y>=LH-4?.22:.12);   // 熄滅的 LED，最下面 4 排是地面
+  const ax=Math.round(aim*(LW-1));
+  for(let d=-1;d<=1;d++)dot(ax+d,0,kc,1);dot(ax,1,kc,1);
+  for(let y=2;y<LH-4;y+=2)dot(ax,y,kc,.28*(1-y/LH));
+  const t=(performance.now()-fireT)/1000,fall=.55;
+  if(t>=0&&t<fall){const y=Math.floor(1+t/fall*t/fall*(LH-6));dot(fireX,y,kc,1);dot(fireX,y-1,kc,.45);dot(fireX,y-2,kc,.2);}
+  else if(t>=fall&&t<fall+.4){const k=(t-fall)/.4,sp=Math.floor(1+k*5),a=1-k;
+   dot(fireX,LH-5,kc,a);dot(fireX-sp,LH-5,kc,a*.8);dot(fireX+sp,LH-5,kc,a*.8);dot(fireX-(sp>>1),LH-6,kc,a*.5);dot(fireX+(sp>>1),LH-6,kc,a*.5);}
+  cx.globalAlpha=1;
+  const m=$('meter');m.style.width=Math.min(100,sc*66)+'%';$('meterBox').classList.toggle('hit',sc>=1);
   sc*=.85;requestAnimationFrame(frame);
  })();
  function fire(p,a){
   cmd('throw',Math.round(2+a*59));               // 一偵測到就送，不等動作做完
   if(navigator.vibrate)navigator.vibrate(30);
-  const fx=$('aimFx');fx.textContent=p>1.8?'用力拋！':'拋！';fx.classList.add('show');setTimeout(()=>fx.classList.remove('show'),60);
+  fireT=performance.now();fireX=Math.round(a*63);  // 燈板示意上看到東西從那一格掉下去
  }
  const RK=['beta','gamma','alpha'];                // 繞 X、Y、Z 軸的旋轉速度
  function onMotion(e){
@@ -271,7 +291,7 @@ function bind(){
  const fail=why=>{$('throwStart').textContent='再按一次';$('permMsg').innerHTML=why;};
  const inApp=/Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent);
  $('throwStart').onclick=()=>{
-  if(typeof DeviceMotionEvent==='undefined'){fail('這個瀏覽器不支援動作感測，可以用下面的按鈕投放。');return;}
+  if(typeof DeviceMotionEvent==='undefined'){fail('這個瀏覽器不支援動作感測，沒辦法甩手機投放。');return;}
   const ask=o=>(typeof o!=='undefined'&&o.requestPermission)?o.requestPermission().catch(e=>'err:'+e.name):Promise.resolve('granted');
   // 兩個權限在同一次點擊裡一起要（iOS 過了點擊時機會拒絕）
   Promise.all([ask(window.DeviceMotionEvent),ask(window.DeviceOrientationEvent)]).then(([m])=>{
@@ -283,7 +303,7 @@ function bind(){
    addEventListener('devicemotion',onMotion);addEventListener('deviceorientation',onOrient);needCal=true;
    $('throwStart').hidden=true;$('permMsg').textContent='';$('throwUI').hidden=false;
    if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(()=>{});
-   setTimeout(()=>{if(!got)$('throwMsg').textContent='收不到感測器資料：這支手機可能不支援，可以用下面的按鈕投放。';},1500);
+   setTimeout(()=>{if(!got)$('throwMsg').textContent='收不到感測器資料：這支手機可能不支援甩手機投放。';},1500);
   });
  };
 }
