@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b1016">
+<title>Ambient Nature · 拋擲</title>
+<style>
+:root{--bg:#0d0f14;--card:#1b1e26;--accent:#8cd9f2;--line:#8cd9f238;--dim:#8f949e;--text:#ebeef2;--warn:#e89a9a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,"PingFang TC","Noto Sans TC",system-ui,sans-serif;transition:background .6s}
+.wrap{max-width:520px;margin:0 auto;padding:18px 18px calc(40px + env(safe-area-inset-bottom))}
+.top{display:flex;justify-content:space-between;align-items:center}
+.chip{font:12px ui-monospace,Menlo,monospace;color:var(--dim);background:var(--card);border-radius:99px;padding:6px 12px;transition:background .6s}
+.state{font-size:12px;color:var(--dim);display:flex;align-items:center;gap:6px}
+.state i{width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.state.ok i{background:var(--accent)}
+h1{font:700 34px ui-rounded,-apple-system,"PingFang TC",sans-serif;margin:14px 0 2px}
+.sub{color:var(--dim);font-size:15px;margin:0 0 14px}
+h2{font-size:12px;color:var(--dim);font-weight:600;margin:22px 0 8px}
+.led{display:block;width:100%;aspect-ratio:2/1;background:#000;border:1px solid var(--line);border-radius:12px;padding:8px}
+.led canvas{width:100%;height:100%;display:block}
+.meter{height:4px;border-radius:2px;background:var(--line);margin-top:10px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--accent);opacity:.55}
+.meter.hit i{opacity:1}
+.note{font-size:13px;color:var(--dim);line-height:1.6;margin:8px 2px 0}
+.msg{font-size:14px;line-height:1.6;color:var(--warn);margin-top:8px}
+button{font:inherit;color:var(--dim);background:var(--card);border:1.2px solid transparent;border-radius:99px;padding:11px 8px;font-size:15px;cursor:pointer;transition:transform .1s,background .6s,border-color .3s}
+button:active{transform:scale(.97);opacity:.85}
+button.on{color:#fff;border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--card))}
+button:disabled{opacity:.32}
+.start{width:100%;margin-top:10px;padding:16px;font-size:18px;font-weight:700;color:var(--bg);background:var(--accent)}
+.ctl{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center;margin-top:10px}
+.ctl button{color:var(--text);font-weight:500}
+.sens{display:grid;grid-template-columns:auto 1fr 1.4em;gap:8px;align-items:center;font-size:13px;color:var(--dim)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.row{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.row3{grid-template-columns:repeat(3,1fr);gap:8px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{text-align:left;padding:12px;border-radius:14px;color:var(--text);border-width:1.5px}
+.tile b{display:flex;justify-content:space-between;align-items:center;font-size:16px;margin-bottom:3px}
+.tile b i{width:8px;height:8px;border-radius:50%;opacity:.6}
+.tile.on b i{opacity:1}
+.tile span{font-size:12px}
+.tile.on{background:var(--tc)!important}
+.slider{display:grid;grid-template-columns:1fr 3em;align-items:center;gap:10px}
+.slider output{color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+input.txt{width:100%;font:inherit;font-size:22px;letter-spacing:.2em;text-transform:uppercase;text-align:center;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.status{margin-top:24px;font-size:12px;color:var(--dim);display:flex;gap:14px;flex-wrap:wrap}
+.banner{color:var(--warn);font-size:13px;margin:-6px 0 10px}
+[hidden]{display:none!important}
+</style></head><body><div class="wrap">
+<!-- 沒有房間碼：請使用者掃 QR code 或輸入 -->
+<section id="join" hidden>
+ <p class="chip" style="display:inline-block">AMBIENT NATURE</p>
+ <h1>加入</h1>
+ <p class="sub">掃燈板上的 QR code，或輸入房間碼，就能對燈板拋東西。</p>
+ <input class="txt" id="roomIn" maxlength="6" placeholder="房間碼" autocomplete="off" autocapitalize="characters">
+ <button class="start" id="joinBtn">加入</button>
+ <p class="note">燈板上沒有 QR code 時，請工作人員長按主機的按鈕 1 秒叫出來。</p>
+</section>
+
+<section id="app" hidden>
+ <div class="top"><span class="chip" id="roomChip"></span><span class="state" id="link"><i></i><span>連線中</span></span></div>
+ <h1 id="theme">連線中…</h1>
+ <p class="sub" id="phaseLine"></p>
+ <p class="banner" id="offline" hidden></p>
+
+ <div class="led"><canvas id="led" width="640" height="320"></canvas></div>
+ <p class="note" style="text-align:center">也可以直接點上面的燈板，東西就會從那裡掉下去</p>
+ <div class="meter" id="meterBox"><i id="meter"></i></div>
+ <button class="start" id="throwStart">開始拋擲</button>
+ <div class="msg" id="permMsg"></div>
+ <div id="throwUI" hidden>
+  <p class="note" id="throwMsg">左右轉手機瞄準，往燈板甩一下就會投放</p>
+  <div class="ctl">
+   <button id="recenter">◎ 對準中間</button>
+   <div class="sens"><span>✋</span><input type="range" id="sens" min="1" max="10" value="6"><output id="sensOut">6</output></div>
+  </div>
+ </div>
+
+
+ <div class="status"><span id="pop"></span><span id="voices"></span></div>
+</section>
+</div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const BROKER='wss://broker.emqx.io:8084/mqtt';   // 跟主機 config.h 的 MQTT_URI 同一台
+const PREFIX='ambient-nature/';
+let S=null,M=null,online=null,lastState=0,dragging=false;
+
+// ---------- 房間碼 ----------
+const clean=s=>(s||'').toUpperCase().replace(/[^0-9A-Z]/g,'').slice(0,6);
+let room=clean(location.hash.slice(1));
+addEventListener('hashchange',()=>location.reload());   // 掃了另一台主機的 QR code
+if(room.length!==6){
+ $('join').hidden=false;
+ $('joinBtn').onclick=()=>{const r=clean($('roomIn').value);if(r.length===6){location.hash=r;location.reload();}};
+ $('roomIn').onkeydown=e=>{if(e.key==='Enter')$('joinBtn').click();};
+}else{ $('app').hidden=false; setTimeout(start); }   // 等整段程式載入完再開始
+
+// ---------- 迷你 MQTT 3.1.1（WebSocket）：只用到 CONNECT / SUBSCRIBE / PUBLISH QoS0 / PING ----------
+function mqtt(url,clientId,subs,onMsg,onUp){
+ const te=new TextEncoder(),td=new TextDecoder();
+ let ws=null,buf=new Uint8Array(0),ping=null,up=false,retry=1000;
+ const str=s=>{const b=te.encode(s);return[b.length>>8,b.length&255,...b];};
+ const len=n=>{const o=[];do{let d=n%128;n=Math.floor(n/128);if(n>0)d|=128;o.push(d);}while(n>0);return o;};
+ const pkt=(h,body)=>new Uint8Array([h,...len(body.length),...body]);
+ const send=p=>{if(ws&&ws.readyState===1)ws.send(p);};
+ function open(){
+  ws=new WebSocket(url,'mqtt');ws.binaryType='arraybuffer';
+  ws.onopen=()=>send(pkt(0x10,[...str('MQTT'),4,0x02,0,60,...str(clientId)]));
+  ws.onmessage=e=>{
+   const a=new Uint8Array(e.data),m=new Uint8Array(buf.length+a.length);m.set(buf);m.set(a,buf.length);buf=m;
+   for(;;){
+    if(buf.length<2)break;
+    let n=0,mul=1,i=1,d;do{if(i>=buf.length)return;d=buf[i++];n+=(d&127)*mul;mul*=128;}while(d&128);
+    if(buf.length<i+n)break;
+    const h=buf[0],body=buf.slice(i,i+n);buf=buf.slice(i+n);
+    const t=h>>4;
+    if(t===2){ if(body[1]!==0){ws.close();return;}
+     up=true;retry=1000;
+     subs.forEach((s,k)=>send(pkt(0x82,[0,k+1,...str(s),0])));
+     clearInterval(ping);ping=setInterval(()=>send(new Uint8Array([0xC0,0])),30000);onUp(true);}
+    else if(t===3){const tl=(body[0]<<8)|body[1];const topic=td.decode(body.slice(2,2+tl));let p=2+tl;if((h>>1)&3)p+=2;onMsg(topic,td.decode(body.slice(p)));}
+   }
+  };
+  ws.onclose=()=>{clearInterval(ping);if(up)onUp(false);up=false;buf=new Uint8Array(0);setTimeout(open,retry);retry=Math.min(retry*2,15000);};
+  ws.onerror=()=>{try{ws.close();}catch(e){}};
+ }
+ open();
+ // 手機切回前景時，舊連線常常已經死了：直接重連
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!ws||ws.readyState!==1)){try{ws&&ws.close();}catch(e){}}});
+ return{publish:(topic,msg)=>send(pkt(0x30,[...str(topic),...te.encode(msg)])),isUp:()=>up};
+}
+
+// ---------- 介面 ----------
+// 每個世界的配色（跟 iPhone App 的 WorldStyle 一樣）：底色、卡片、主色、次要文字
+const WS={aquarium:['#06121c','#0f2a38','#5fc8e8','#7d9fae'],rain:['#0a0f1e','#18213d','#8fa8f0','#8a94b4'],ripple:['#061617','#0f2f2e','#6fd6c4','#7fa8a3'],koi:['#150d0a','#33201a','#f08a5d','#b39488'],
+ firefly:['#0b1108','#1e2915','#cde85f','#97a684'],wind:['#0d130b','#21301b','#9ed27a','#93a68a'],snow:['#0f1318','#222a34','#dfe9f3','#98a3b0'],stars:['#07091a','#171c3a','#b4a6ff','#8e8cb4']};
+const WS0=['#0d0f14','#1b1e26','#8cd9f2','#8f949e'];
+let curWS=WS0;
+function applyWS(id){
+ const w=WS[id]||WS0;curWS=w;const r=document.documentElement.style;
+ r.setProperty('--bg',w[0]);r.setProperty('--card',w[1]);r.setProperty('--accent',w[2]);r.setProperty('--line',w[2]+'38');r.setProperty('--dim',w[3]);
+ document.querySelector('meta[name=theme-color]').content=w[0];
+}
+
+function start(){
+ $('roomChip').textContent='▦ '+room;
+ const base=PREFIX+room+'/';
+ const cid='an-web-'+Math.random().toString(36).slice(2,10);
+ M=mqtt(BROKER,cid,[base+'state',base+'online'],(t,p)=>{
+  if(t===base+'online'){online=p==='1';showLink();}
+  else if(t===base+'state'){try{S=JSON.parse(p);lastState=Date.now();online=true;render();showLink();}catch(e){}}
+ },up=>showLink());
+ window.cmd=(c,v)=>{if(M&&c==='throw')M.publish(base+'cmd','throw '+v);};   // 觀眾頁只送拋擲
+ setInterval(showLink,2000);
+ bind();
+}
+function showLink(){
+ const up=M&&M.isUp(),fresh=Date.now()-lastState<12000;
+ let text,bad=true;
+ if(!up)text='連不上網路，重試中…';
+ else if(online===false||(!fresh&&lastState))text='主機目前沒有連線';
+ else if(!lastState)text='等待主機回應…';
+ else{text='已連線';bad=false;}
+ $('link').classList.toggle('ok',!bad);
+ $('link').lastChild.textContent=bad?'連線中':'已連線';
+ $('offline').hidden=!bad;
+ $('offline').textContent=bad?text:'';
+ if(!lastState&&!up)$('theme').textContent='連線中…';
+}
+function btn(html,cls,on,dis,fn){const b=document.createElement('button');b.innerHTML=html;b.className=cls+(on?' on':'');b.disabled=dis;b.onclick=fn;return b;}
+function render(){
+ if(!S||!S.themes)return;
+ const id=S.themes[S.theme].id;applyWS(id);
+ $('theme').textContent=S.themes[S.theme].name;
+ const k=S.kinds&&S.kinds[S.kind];
+ $('phaseLine').textContent=S.phases[S.phase]+(k?' · 現在丟的是「'+k.name+'」':'');
+ $('pop').textContent=S.popLabel+' '+S.pop+'／'+S.maxPop;
+ $('voices').textContent=S.voices+' 個聲部';
+}
+const kindColor=()=>S&&S.kinds&&S.kinds[S.kind]?S.kinds[S.kind].color:curWS[2];
+
+function bind(){
+
+ // ---------- 拋擲 ----------
+ // 任何拿法都可以。動作先換成「房間的方向」再判斷，所以不用知道手機哪一面對著燈板：
+ //   瞄準 = 繞「垂直軸」轉（左右轉）→ 用一根水平的手機軸的方位角
+ //   拋   = 繞「水平軸」甩（往前點一下手腕）或在水平方向推一下
+ // 例如直立、一個側邊對著自己另一個側邊對著燈板（螢幕朝左或右）時，X 和 Z 軸都是水平的，
+ // 以前只能猜一根當「前方」，猜錯甩了就沒反應；現在兩根都算。
+ const SPAN=25;                                    // 左右各轉 25° = 燈板兩端
+ const D=Math.PI/180;
+ let R=null,pAxis=-1,fAxis=0,center=0,aim=.5,got=false,gx=0,gy=0,gz=0,lastThrow=0,needCal=true;
+ const hist=[];
+ const sens=$('sens');sens.oninput=()=>$('sensOut').textContent=sens.value;
+ const f=()=>Math.pow(1.5,(5-sens.value)/2);       // 靈敏度 5 = 1；10 = 0.36；1 = 2.25
+ const T={push:()=>4*f(),flick:()=>150*f(),any:()=>11*f(),spin:()=>340*f()};   // m/s²、°/s
+ // 手機三根軸在地面座標的方向（W3C：R = Rz(α)·Rx(β)·Ry(γ)，第 i 欄 = 第 i 根軸）
+ function rot(e){
+  const a=e.alpha*D,b=e.beta*D,g=e.gamma*D,cA=Math.cos(a),sA=Math.sin(a),cB=Math.cos(b),sB=Math.sin(b),cG=Math.cos(g),sG=Math.sin(g);
+  return[[cA*cG-sA*sB*sG,sA*cG+cA*sB*sG,-cB*sG],[-sA*cB,cA*cB,sB],[cA*sG+sA*sB*cG,sA*sG-cA*sB*cG,cB*cG]];
+ }
+ const head=v=>Math.atan2(v[0],v[1])/D;
+ const wrap=d=>((d+540)%360)-180;
+ function calibrate(){
+  if(!R)return;
+  const vert=R.map(v=>Math.abs(v[2]));
+  const up=vert.indexOf(Math.max(...vert));        // 最接近垂直的軸
+  const rest=[0,1,2].filter(i=>i!==up);
+  pAxis=Math.hypot(R[rest[0]][0],R[rest[0]][1])>=Math.hypot(R[rest[1]][0],R[rest[1]][1])?rest[0]:rest[1];
+  fAxis=rest[0]===pAxis?rest[1]:rest[0];
+  center=head(R[pAxis]);aim=.5;needCal=false;
+ }
+ function onOrient(e){
+  if(e.alpha==null)return;
+  R=rot(e);
+  if(needCal)calibrate();
+  const v=R[pAxis];
+  if(Math.hypot(v[0],v[1])>.25)aim=Math.min(1,Math.max(0,.5+wrap(head(v)-center)/(2*SPAN)));
+  const n=performance.now();hist.push([n,aim]);while(hist.length&&hist[0][0]<n-1500)hist.shift();
+ }
+ function aimAgo(ms){const t=performance.now()-ms;for(let i=hist.length-1;i>=0;i--)if(hist[i][0]<=t)return hist[i][1];return aim;}
+ $('recenter').onclick=()=>{needCal=true;};
+ // 畫面跟著螢幕更新走，不加動畫，看起來才跟得上手
+ let sc=0,fireT=-9,fireX=32;
+ const cv=$('led'),cx=cv.getContext('2d'),LW=64,LH=32,CS=cv.width/LW;
+ const dot=(x,y,c,a)=>{if(x<0||x>=LW||y<0||y>=LH)return;cx.globalAlpha=a;cx.fillStyle=c;cx.beginPath();cx.arc((x+.5)*CS,(y+.5)*CS,CS*.36,0,7);cx.fill();};
+ (function frame(){
+  cx.clearRect(0,0,cv.width,cv.height);
+  const ac=curWS[2],kc=kindColor();
+  for(let y=0;y<LH;y++)for(let x=0;x<LW;x++)dot(x,y,ac,y>=LH-4?.22:.12);   // 熄滅的 LED，最下面 4 排是地面
+  const ax=Math.round(aim*(LW-1));
+  for(let d=-1;d<=1;d++)dot(ax+d,0,kc,1);dot(ax,1,kc,1);
+  for(let y=2;y<LH-4;y+=2)dot(ax,y,kc,.28*(1-y/LH));
+  const t=(performance.now()-fireT)/1000,fall=.55;
+  if(t>=0&&t<fall){const y=Math.floor(1+t/fall*t/fall*(LH-6));dot(fireX,y,kc,1);dot(fireX,y-1,kc,.45);dot(fireX,y-2,kc,.2);}
+  else if(t>=fall&&t<fall+.4){const k=(t-fall)/.4,sp=Math.floor(1+k*5),a=1-k;
+   dot(fireX,LH-5,kc,a);dot(fireX-sp,LH-5,kc,a*.8);dot(fireX+sp,LH-5,kc,a*.8);dot(fireX-(sp>>1),LH-6,kc,a*.5);dot(fireX+(sp>>1),LH-6,kc,a*.5);}
+  cx.globalAlpha=1;
+  const m=$('meter');m.style.width=Math.min(100,sc*66)+'%';$('meterBox').classList.toggle('hit',sc>=1);
+  sc*=.85;requestAnimationFrame(frame);
+ })();
+ function fire(p,a){
+  cmd('throw',Math.round(2+a*59));               // 一偵測到就送，不等動作做完
+  if(navigator.vibrate)navigator.vibrate(30);
+  fireT=performance.now();fireX=Math.round(a*63);  // 燈板示意上看到東西從那一格掉下去
+ }
+ cv.addEventListener('pointerdown',e=>{   // 沒有動作感測器、或不想甩手機：直接點燈板
+  const r=cv.getBoundingClientRect(),n=performance.now();
+  if(n-lastThrow<600)return;lastThrow=n;
+  fire(1,Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)));
+ });
+ const RK=['beta','gamma','alpha'];                // 繞 X、Y、Z 軸的旋轉速度
+ function onMotion(e){
+  let x,y,z;const a=e.acceleration;
+  if(a&&a.x!=null){x=a.x;y=a.y;z=a.z;}
+  else{const g=e.accelerationIncludingGravity;if(!g||g.x==null)return;gx=gx*.9+g.x*.1;gy=gy*.9+g.y*.1;gz=gz*.9+g.z*.1;x=g.x-gx;y=g.y-gy;z=g.z-gz;}
+  const r=e.rotationRate||{};got=true;
+  const acc=[x,y,z];
+  let push,flick;
+  if(R){
+   // 換成房間座標：第 k 個分量 = Σ 手機軸 i 的分量 × 軸 i 在房間的方向
+   const W=d=>[0,1,2].map(k=>d[0]*R[0][k]+d[1]*R[1][k]+d[2]*R[2][k]);
+   const aw=W(acc), ww=W([r.beta||0,r.gamma||0,r.alpha||0]);
+   push=Math.hypot(aw[0],aw[1]);                  // 水平方向的推
+   flick=Math.hypot(ww[0],ww[1]);                 // 繞水平軸的甩（不含左右轉＝瞄準）
+  }else{push=pAxis>=0?Math.abs(acc[pAxis]):0;flick=Math.abs(r[RK[fAxis]]||0);}
+  const s=Math.max(push/T.push(),flick/T.flick(),Math.hypot(x,y,z)/T.any(),R?0:Math.hypot(r.alpha||0,r.beta||0,r.gamma||0)/T.spin());
+  sc=Math.max(sc,s);
+  const now=performance.now();
+  if(s>=1&&now-lastThrow>600){lastThrow=now;fire(s,aimAgo(120));}   // 用甩之前一瞬間的方向
+ }
+ const fail=why=>{$('throwStart').textContent='再按一次';$('permMsg').innerHTML=why;};
+ const inApp=/Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent);
+ $('throwStart').onclick=()=>{
+  if(typeof DeviceMotionEvent==='undefined'){fail('這個瀏覽器不支援動作感測，沒辦法甩手機投放。');return;}
+  const ask=o=>(typeof o!=='undefined'&&o.requestPermission)?o.requestPermission().catch(e=>'err:'+e.name):Promise.resolve('granted');
+  // 兩個權限在同一次點擊裡一起要（iOS 過了點擊時機會拒絕）
+  Promise.all([ask(window.DeviceMotionEvent),ask(window.DeviceOrientationEvent)]).then(([m])=>{
+   if(m!=='granted'){
+    fail(m==='denied'
+     ?'動作權限被拒絕了。iPhone 會記住：把 Safari 從多工畫面往上滑掉關閉，重新掃 QR code，跳出詢問時按「允許」。'
+     :(inApp?'這是 App 裡的瀏覽器，拿不到感測器。請按右上角選「用 Safari／瀏覽器開啟」。':'要不到動作權限（'+m+'），請再按一次。'));
+    return;}
+   addEventListener('devicemotion',onMotion);addEventListener('deviceorientation',onOrient);needCal=true;
+   $('throwStart').hidden=true;$('permMsg').textContent='';$('throwUI').hidden=false;
+   if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(()=>{});
+   setTimeout(()=>{if(!got)$('throwMsg').textContent='收不到感測器資料：這支手機可能不支援甩手機投放。';},1500);
+  });
+ };
+}
+</script></body></html>
