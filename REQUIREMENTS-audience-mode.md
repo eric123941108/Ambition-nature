@@ -7,6 +7,7 @@
 ## 1. 背景
 
 - 手機透過 `wss://broker.emqx.io:8084/mqtt` 的 MQTT 連到裝置，用 6 碼房間碼分房。
+- 房間碼固定為 `K7Q2XM`，寫在設定檔，每次開機都一樣（簡報與 QR code 都用這組）。
 - Topic：`ambient-nature/<ROOM>/cmd`（手機→裝置）、`.../state`（裝置→手機）、`.../online`。
 - 指令格式：`theme <i>`、`kind <i>`、`phase <i>`、`extra <0-100>`、`throw <2-61>`（欄位位置）。
 - 已完成：`throw.html`（觀眾頁）。這個頁面**只會送 `throw`**，手機端自己有 600 ms 冷卻。
@@ -18,7 +19,7 @@
 - `AUDIENCE_MODE = true` 時，經由 MQTT 收到的指令只接受 `throw`，`theme` / `kind` / `phase` / `extra` 全部忽略（可記 log，不要回應）。
 - 世界、種類、時段、旋鈕改由實體控制器（T-QT Pro）和 EC11 操作，所以簡報者不需要手機。
 - 可選：想用手機當主持人控制時，另做一個 host token（韌體設定一組字串，`index.html` 用 `?k=` 帶上，指令附上它；不符的 `theme` 等指令忽略）。沒有需求的話不用做。
-- 燈板上顯示的 QR code 在觀眾模式要指向 `https://eric123941108.github.io/Ambition-nature/throw.html#<ROOM>`，網址放進設定，不要寫死。
+- 燈板上顯示的 QR code 在觀眾模式要指向 `https://eric123941108.github.io/Ambition-nature/throw.html#K7Q2XM`，房間碼和網址都放進設定，不要散落在程式各處。
 
 ## 3. 收訊息不能影響播放
 
